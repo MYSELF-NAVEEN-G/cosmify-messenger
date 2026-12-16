@@ -1,53 +1,6 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check } from 'lucide-react';
-
-const themes = [
-    { 
-        id: 'default', 
-        name: 'Classic Dark', 
-        color: 'bg-[#0a0a0a]', 
-        preview: 'radial-gradient(circle at 50% 50%, #1a1a2e 0%, #0a0a0a 100%)' 
-    },
-    { 
-        id: 'nebula', 
-        name: 'Amethyst', 
-        color: 'bg-[#1a0b2e]', 
-        preview: 'radial-gradient(circle at 50% 50%, #2e0b5e 0%, #0a0a0a 100%)' 
-    },
-    { 
-        id: 'cyber', 
-        name: 'Emerald', 
-        color: 'bg-[#0a1e1e]', 
-        preview: 'radial-gradient(circle at 50% 50%, #0b3e3e 0%, #0a0a0a 100%)' 
-    },
-    { 
-        id: 'void', 
-        name: 'Pure Black', 
-        color: 'bg-black', 
-        preview: 'linear-gradient(to bottom, #000000, #111111)' 
-    },
-    { 
-        id: 'starlight', 
-        name: 'Midnight', 
-        color: 'bg-[#0a0a1a]', 
-        preview: 'radial-gradient(circle at 20% 30%, #1a1a4e 0%, #050505 100%)' 
-    },
-    { 
-        id: 'wa-light', 
-        name: 'Beige Whisper', 
-        color: 'bg-[#f5f0e1]', 
-        preview: '#f5f0e1',
-        type: 'light'
-    },
-    { 
-        id: 'wa-dark', 
-        name: 'Normal Black', 
-        color: 'bg-[#111b21]', 
-        preview: '#111b21',
-        type: 'dark'
-    }
-];
+import { themes } from '../utils/themes';
 
 const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
     return (
@@ -83,7 +36,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                                     key={theme.id}
                                     onClick={() => onSelectTheme(theme.id)}
                                     className={`relative group rounded-3xl overflow-hidden aspect-video border-2 transition-all duration-300 ${
-                                        currentTheme === theme.id ? 'border-neo-cyan scale-[0.98]' : 'border-white/5 hover:border-white/20'
+                                        currentTheme === theme.id ? 'border-neo-cyan scale-[0.98]' : 'border-neo-border hover:border-neo-primary/50'
                                     }`}
                                 >
                                     <div 
@@ -93,6 +46,12 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                                     
                                     <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
                                         <span className="text-[10px] font-black uppercase tracking-widest text-white">{theme.name}</span>
+                                    </div>
+
+                                    <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between pointer-events-none">
+                                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full backdrop-blur-sm ${theme.type === 'light' ? 'bg-black/15 text-black' : 'bg-black/40 text-white/90'}`}>
+                                            {theme.name}
+                                        </span>
                                     </div>
 
                                     {currentTheme === theme.id && (
@@ -115,4 +74,4 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
     );
 };
 
-export default ThemeSelector; export { themes };
+export default ThemeSelector;

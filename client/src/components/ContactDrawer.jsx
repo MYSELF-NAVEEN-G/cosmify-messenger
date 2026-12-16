@@ -1,15 +1,23 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX } from 'lucide-react';
+import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
+import { useState } from 'react';
 
-const ContactDrawer = ({ isOpen, onClose, contact }) => {
+const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onClearChat }) => {
+  const [copiedPhone, setCopiedPhone] = useState(false);
+
   if (!contact) return null;
+
+  const handleCopyPhone = () => {
+    if (!contact.phone) return;
+    navigator.clipboard.writeText(contact.phone);
+    setCopiedPhone(true);
+    setTimeout(() => setCopiedPhone(false), 1800);
+  };
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop for Desktop (if needed) */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -26,12 +34,12 @@ const ContactDrawer = ({ isOpen, onClose, contact }) => {
             className="absolute top-0 right-0 bottom-0 w-full md:w-[400px] z-50 bg-neo-bg flex flex-col shadow-2xl border-l border-neo-border"
           >
             {/* Header */}
-            <div className="h-[70px] md:h-[90px] bg-neo-surface flex items-center px-6 border-b border-neo-border">
-              <div className="flex items-center gap-6 text-neo-text">
-                <button onClick={onClose} className="hover:bg-neo-text/5 p-2 rounded-full transition-colors text-neo-purple">
+            <div className="h-[72px] md:h-[84px] bg-neo-surface flex items-center px-6 border-b border-neo-border flex-shrink-0">
+              <div className="flex items-center gap-5 text-neo-text">
+                <button type="button" onClick={onClose} className="hover:bg-neo-text/10 p-2 rounded-full transition-colors text-neo-purple">
                   <ArrowLeft size={24} />
                 </button>
-                <h2 className="text-[18px] font-black uppercase italic tracking-tighter text-neo-text">Contact Information</h2>
+                <h2 className="text-[18px] font-black uppercase italic tracking-tighter text-neo-text">Contact Info</h2>
               </div>
             </div>
 
@@ -39,16 +47,16 @@ const ContactDrawer = ({ isOpen, onClose, contact }) => {
             <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center custom-scrollbar">
               {/* Avatar Section */}
               <div className="relative mb-6 flex flex-col items-center">
-                <div className="w-44 h-44 rounded-full overflow-hidden border-4 border-neo-purple shadow-[0_0_30px_rgba(106,13,173,0.3)] mb-4">
-                  <img 
-                    src={contact.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${contact.username}`} 
-                    alt="Identity" 
-                    className="w-full h-full object-cover" 
+                <div className="w-40 h-40 rounded-full overflow-hidden border-4 border-neo-purple shadow-[0_0_30px_rgba(157,80,187,0.3)] mb-4">
+                  <img
+                    src={contact.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${contact.username}`}
+                    alt="Identity"
+                    className="w-full h-full object-cover"
                   />
                 </div>
-                
+
                 {contact.isBanned ? (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 px-4 py-1.5 rounded-full"
@@ -57,7 +65,7 @@ const ContactDrawer = ({ isOpen, onClose, contact }) => {
                     <span className="text-[10px] font-black text-red-500 uppercase tracking-widest">Banned User</span>
                   </motion.div>
                 ) : contact.isPremium && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 px-4 py-1.5 rounded-full"
@@ -69,19 +77,19 @@ const ContactDrawer = ({ isOpen, onClose, contact }) => {
               </div>
 
               {/* Name Section */}
-              <div className="w-full space-y-4 mb-10">
+              <div className="w-full space-y-2 mb-7">
                 <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Name</label>
                 <div className="flex items-center border-b border-neo-border pb-3">
-                  <User size={18} className="text-neo-text-dim/40 mr-4" />
+                  <User size={18} className="text-neo-text-dim/50 mr-4" />
                   <span className="text-[18px] text-neo-text font-light tracking-tight">{contact.username}</span>
                 </div>
               </div>
 
               {/* Bio Section */}
-              <div className="w-full space-y-4 mb-10">
+              <div className="w-full space-y-2 mb-7">
                 <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Bio</label>
-                <div className="flex items-start border-b border-neo-border pb-4">
-                  <Info size={18} className="text-neo-text-dim/40 mr-4 mt-1 flex-shrink-0" />
+                <div className="flex items-start border-b border-neo-border pb-3">
+                  <Info size={18} className="text-neo-text-dim/50 mr-4 mt-1 flex-shrink-0" />
                   <p className="text-[15px] text-neo-text font-light leading-relaxed">
                     {contact.bio || "Neural link active. No status broadcasted."}
                   </p>
@@ -89,25 +97,61 @@ const ContactDrawer = ({ isOpen, onClose, contact }) => {
               </div>
 
               {/* ID Section */}
-              <div className="w-full space-y-4 mb-10">
-                <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Phone Number</label>
-                <div className="flex items-center border-b border-neo-border pb-3">
-                  <Phone size={18} className="text-neo-text-dim/40 mr-4" />
-                  <span className="text-[18px] text-neo-text font-mono tracking-[0.3em]">{contact.phone}</span>
+              <div className="w-full space-y-2 mb-8">
+                <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Cosmify ID</label>
+                <div className="flex items-center justify-between border-b border-neo-border pb-3">
+                  <div className="flex items-center">
+                    <Phone size={18} className="text-neo-text-dim/50 mr-4" />
+                    <span className="text-[18px] text-neo-text font-mono tracking-[0.25em]">{contact.phone}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyPhone}
+                    className="p-1.5 rounded-lg hover:bg-neo-text/10 text-neo-text-dim hover:text-neo-primary transition-colors"
+                    title="Copy ID"
+                  >
+                    {copiedPhone ? <Check size={16} className="text-neo-primary" /> : <Copy size={16} />}
+                  </button>
                 </div>
               </div>
 
-              {/* Security Banner */}
-              <div className="mt-auto w-full p-6 bg-neo-purple/5 rounded-3xl border border-neo-purple/10 text-center">
-                <p className="text-[9px] text-neo-text font-bold uppercase tracking-[0.2em] leading-relaxed">
-                   Biometric verification complete.<br/>Neural transmission end-to-end encrypted.
-                </p>
+              {/* Actions */}
+              <div className="w-full space-y-3 mb-6">
+                {onToggleBlock && (
+                  <button
+                    type="button"
+                    onClick={onToggleBlock}
+                    className={`w-full flex items-center justify-center gap-2.5 py-3 rounded-2xl border text-xs font-bold uppercase tracking-widest transition-colors ${
+                      isBlocked
+                        ? 'bg-neo-primary/10 border-neo-primary/30 text-neo-primary hover:bg-neo-primary/20'
+                        : 'bg-neo-pink/10 border-neo-pink/30 text-neo-pink hover:bg-neo-pink/20'
+                    }`}
+                  >
+                    <ShieldOff size={15} />
+                    {isBlocked ? 'Unblock Contact' : 'Block Contact'}
+                  </button>
+                )}
+                {onClearChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onClearChat();
+                    }}
+                    className="w-full flex items-center justify-center gap-2.5 py-3 rounded-2xl bg-neo-surface border border-neo-border text-neo-text-dim hover:text-neo-pink text-xs font-bold uppercase tracking-widest transition-colors"
+                  >
+                    <Trash2 size={15} />
+                    Clear Conversation
+                  </button>
+                )}
               </div>
 
-            </div>
-
-            <div className="p-8 text-center opacity-10">
-              <p className="text-[10px] font-black uppercase tracking-[6px]">Secure Protocol Active</p>
+              {/* Security Banner */}
+              <div className="mt-auto w-full p-5 bg-neo-purple/5 rounded-3xl border border-neo-purple/15 text-center">
+                <p className="text-[9px] text-neo-text font-bold uppercase tracking-[0.2em] leading-relaxed">
+                  Biometric verification complete.<br />Transmission encrypted.
+                </p>
+              </div>
             </div>
           </motion.div>
         </>

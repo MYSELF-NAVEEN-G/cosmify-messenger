@@ -1,35 +1,28 @@
-import React, { useState } from 'react';
+import { useState, useEffect } from 'react';
 import ChatList from '../components/ChatList';
 import ChatBox from '../components/ChatBox';
 import SettingsDrawer from '../components/SettingsDrawer';
 import { useChat } from '../context/ChatContext';
-import { LogOut, MessageSquare, MoreVertical, Menu, UserCircle, Settings, UserPlus } from 'lucide-react';
+import { Settings, UserPlus, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { themes } from '../components/ThemeSelector';
 import Logo from '../components/Logo';
 import CreateGroupDrawer from '../components/CreateGroupDrawer';
 
 const ChatPage = () => {
-  const { user, logout, selectedChat, setSelectedChat } = useChat();
+  const { selectedChat, setSelectedChat, notification, dismissNotification } = useChat();
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
-  // Reactive listener for mobile view
-  React.useEffect(() => {
+  useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Derived active theme and class
-  const activeThemeId = selectedChat?.theme || user?.defaultTheme || 'default';
-  const activeTheme = themes.find(t => t.id === activeThemeId);
-
   return (
-    <div className={`h-full w-full flex relative overflow-hidden bg-neo-bg transition-colors duration-500`}>
-      {/* Background layer handle by App.jsx */}
-      {/* Sidebar Glass Panel (Full screen on mobile if no chat, side-by-side on desktop) */}
+    <div className="h-full w-full flex relative overflow-hidden bg-neo-bg transition-colors duration-500">
+      {/* Sidebar Panel */}
       <AnimatePresence mode="wait">
         {(!selectedChat || !isMobile) && (
           <motion.aside
@@ -37,30 +30,30 @@ const ChatPage = () => {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -100, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className={`flex-none w-full md:w-[350px] lg:w-[400px] h-full bg-neo-surface z-20 flex flex-col border-r border-neo-border ${selectedChat && isMobile ? 'hidden' : 'flex'}`}
+            className={`flex-none w-full md:w-[350px] lg:w-[400px] h-full bg-neo-surface z-20 flex flex-col border-r border-neo-border relative ${selectedChat && isMobile ? 'hidden' : 'flex'}`}
           >
             {/* Sidebar Header */}
-            <div className="h-[80px] px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface">
-              <div className="flex items-center gap-4 group">
+            <div className="h-[72px] md:h-[80px] px-5 md:px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface">
+              <div className="flex items-center gap-3 group">
                 <div className="w-10 h-10 flex items-center justify-center p-1">
                   <Logo className="w-full h-full text-neo-primary" />
                 </div>
                 <div className="flex flex-col">
-                    <span className="text-xl font-black text-neo-text tracking-widest uppercase italic truncate">Cosmify</span>
+                  <span className="text-xl font-black text-neo-text tracking-widest uppercase italic truncate">Cosmify</span>
                 </div>
               </div>
-              
+
               <div className="flex items-center gap-2">
-                <button 
-                  className="neo-btn-icon" 
-                  title="New Group" 
+                <button
+                  className="neo-btn-icon"
+                  title="New Group"
                   onClick={() => setShowCreateGroup(true)}
                 >
                   <UserPlus size={20} />
                 </button>
-                <button 
-                  className="neo-btn-icon" 
-                  title="Settings" 
+                <button
+                  className="neo-btn-icon"
+                  title="Settings"
                   onClick={() => setShowSettings(true)}
                 >
                   <Settings size={20} />
@@ -86,7 +79,45 @@ const ChatPage = () => {
       <main className={`flex-1 h-full relative z-10 flex flex-col overflow-hidden shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
         <ChatBox />
       </main>
-      
+
+      {/* Floating In-App Message Notifications */}
+      <div className="fixed top-4 right-4 z-[150] flex flex-col gap-2 max-w-[320px] pointer-events-none">
+        <AnimatePresence>
+          {notification.map((item) => (
+            <motion.div
+              key={item.id}
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              onClick={() => {
+                setSelectedChat(item.chat);
+                dismissNotification(item.id);
+              }}
+              className="pointer-events-auto cursor-pointer flex items-center gap-3 p-3 rounded-2xl bg-neo-surface/95 backdrop-blur-xl border border-neo-primary/40 shadow-2xl hover:border-neo-primary transition-colors"
+            >
+              <img
+                src={item.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.title}`}
+                alt=""
+                className="w-10 h-10 rounded-full object-cover border border-neo-border flex-shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-neo-text truncate">{item.title}</p>
+                <p className="text-[11px] text-neo-text-dim truncate">{item.text}</p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissNotification(item.id);
+                }}
+                className="p-1 rounded-full text-neo-text-dim hover:text-neo-text"
+              >
+                <X size={14} />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
     </div>
   );
 };

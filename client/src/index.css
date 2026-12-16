@@ -14,6 +14,8 @@
   --color-neo-msg-other: #202c33;
   --color-neo-header: #111b21;
   --color-neo-pink: #ff4d8d;
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #9d50bb;
 
   --animate-float: float 6s ease-in-out infinite;
 
@@ -23,60 +25,91 @@
   }
 }
 
+.theme-default {
+  --color-neo-bg: #0b141a;
+  --color-neo-surface: #111b21;
+  --color-neo-border: rgba(134, 150, 160, 0.15);
+  --color-neo-text: #e9edef;
+  --color-neo-text-dim: #8696a0;
+  --color-neo-primary: #00a884;
+  --color-neo-secondary: #008069;
+  --color-neo-accent: #ff4d8d;
+  --color-neo-msg-own: #005c4b;
+  --color-neo-msg-other: #202c33;
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #9d50bb;
+}
 
 .theme-nebula {
   --color-neo-bg: #1a0b2e;
   --color-neo-surface: #2e0b5e;
+  --color-neo-border: rgba(255, 255, 255, 0.1);
   --color-neo-primary: #9d50bb;
-  --color-neo-secondary: #6e48aa;
+  --color-neo-secondary: #c084fc;
   --color-neo-accent: #ff4d8d;
   --color-neo-msg-own: #6e48aa;
   --color-neo-msg-other: #1a1a2e;
   --color-neo-text: #ffffff;
-  --color-neo-text-dim: rgba(255, 255, 255, 0.6);
+  --color-neo-text-dim: rgba(255, 255, 255, 0.65);
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #c084fc;
 }
 
 .theme-cyber {
   --color-neo-bg: #061111;
   --color-neo-surface: #0a1e1e;
+  --color-neo-border: rgba(0, 204, 255, 0.15);
   --color-neo-primary: #00ccff;
   --color-neo-secondary: #00ffcc;
   --color-neo-accent: #00e5ff;
-  --color-neo-msg-own: #0088aa;
-  --color-neo-msg-other: #0a1e1e;
+  --color-neo-msg-own: #006680;
+  --color-neo-msg-other: #0e2828;
   --color-neo-text: #ffffff;
-  --color-neo-text-dim: rgba(255, 255, 255, 0.6);
+  --color-neo-text-dim: rgba(255, 255, 255, 0.65);
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #00ccff;
 }
 
 .theme-void {
   --color-neo-bg: #000000;
   --color-neo-surface: #0a0a0a;
-  --color-neo-border: rgba(255, 255, 255, 0.05);
-  --color-neo-primary: #333333;
-  --color-neo-secondary: #555555;
+  --color-neo-border: rgba(255, 255, 255, 0.08);
+  --color-neo-primary: #e5e5e5;
+  --color-neo-secondary: #a3a3a3;
   --color-neo-msg-own: #222222;
-  --color-neo-msg-other: #0a0a0a;
+  --color-neo-msg-other: #111111;
+  --color-neo-text: #ffffff;
+  --color-neo-text-dim: rgba(255, 255, 255, 0.55);
+  --color-neo-cyan: #e5e5e5;
+  --color-neo-purple: #a3a3a3;
 }
 
 .theme-starlight {
   --color-neo-bg: #05051a;
   --color-neo-surface: #0a0a2e;
-  --color-neo-primary: #4158d0;
+  --color-neo-border: rgba(130, 150, 255, 0.15);
+  --color-neo-primary: #5c73f2;
   --color-neo-secondary: #c850c0;
   --color-neo-msg-own: #4158d0;
-  --color-neo-msg-other: #1a1a4e;
+  --color-neo-msg-other: #14143e;
+  --color-neo-text: #f8fafc;
+  --color-neo-text-dim: rgba(248, 250, 252, 0.65);
+  --color-neo-cyan: #60a5fa;
+  --color-neo-purple: #c850c0;
 }
 
 .theme-wa-light {
   --color-neo-bg: #f5f0e1;
-  --color-neo-text: #423d33;
-  --color-neo-text-dim: #4d463b;
-  --color-neo-surface: #ede6d4;
-  --color-neo-border: rgba(0, 0, 0, 0.08);
-  --color-neo-primary: #bf9b30;
-  --color-neo-secondary: #8c732c;
-  --color-neo-msg-own: #e3dbcc;
+  --color-neo-text: #2e2a23;
+  --color-neo-text-dim: #5c5448;
+  --color-neo-surface: #ebe4d1;
+  --color-neo-border: rgba(46, 42, 35, 0.12);
+  --color-neo-primary: #b58e28;
+  --color-neo-secondary: #7a6220;
+  --color-neo-msg-own: #dfd6c1;
   --color-neo-msg-other: #fcfaf5;
+  --color-neo-cyan: #0284c7;
+  --color-neo-purple: #9333ea;
 }
 
 .theme-wa-dark {
@@ -85,10 +118,12 @@
   --color-neo-text-dim: #8696a0;
   --color-neo-surface: #202c33;
   --color-neo-border: rgba(134, 150, 160, 0.15);
-  --color-neo-primary: #005c4b;
+  --color-neo-primary: #00a884;
   --color-neo-secondary: #00a884;
   --color-neo-msg-own: #005c4b;
   --color-neo-msg-other: #202c33;
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #9d50bb;
 }
 
 @layer base {
@@ -109,11 +144,11 @@
   }
 
   .neo-glass-dark {
-    @apply bg-black/60 backdrop-blur-xl border border-white/10 shadow-2xl rounded-[32px];
+    @apply bg-black/70 backdrop-blur-xl border border-white/10 shadow-2xl rounded-[32px];
   }
 
   .neo-btn-icon {
-    @apply p-2.5 rounded-full hover:bg-neo-surface transition-all text-neo-text-dim hover:text-neo-text active:scale-95;
+    @apply p-2.5 rounded-full hover:bg-neo-text/10 transition-all text-neo-text-dim hover:text-neo-text active:scale-95;
   }
 }
 
@@ -127,11 +162,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background-color: rgba(134, 150, 160, 0.2);
+    background-color: rgba(134, 150, 160, 0.25);
     border-radius: 10px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(134, 150, 160, 0.4);
+    background-color: rgba(134, 150, 160, 0.45);
   }
 }
 
@@ -141,23 +176,61 @@
 }
 /* Hide scrollbar for IE, Edge and Firefox */
 .no-scrollbar {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-/* Doodle Pattern Background - Tiled Overlay */
+/* Doodle & Wallpaper Backgrounds */
 .doodle-bg {
   position: absolute;
   inset: 0;
-  opacity: 0.05;
+  opacity: 0.06;
   pointer-events: none;
-  background-image: url("https://www.transparenttextures.com/patterns/cubes.png"); /* Placeholder for doodles */
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg stroke='%238696a0' stroke-width='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
   background-repeat: repeat;
-  mix-blend-mode: overlay;
   z-index: 1;
 }
 
 .theme-wa-light .doodle-bg {
-  opacity: 0.1;
-  mix-blend-mode: multiply;
+  opacity: 0.14;
+}
+
+.wallpaper-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image: radial-gradient(rgba(134, 150, 160, 0.22) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.wallpaper-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image:
+    linear-gradient(to right, rgba(134, 150, 160, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(134, 150, 160, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.wallpaper-aurora {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse at top left, rgba(0, 168, 132, 0.18), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(157, 80, 187, 0.18), transparent 55%);
+}
+
+.wallpaper-sunset {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse at top right, rgba(255, 77, 141, 0.16), transparent 55%),
+    radial-gradient(ellipse at bottom left, rgba(245, 158, 11, 0.14), transparent 55%);
 }

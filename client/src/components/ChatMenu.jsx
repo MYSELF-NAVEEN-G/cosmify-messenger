@@ -1,86 +1,109 @@
-import React from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Palette, Trash2, ShieldOff, MoreVertical } from 'lucide-react';
+import { User, Users, Palette, Trash2, ShieldOff, MoreVertical, Search, LogOut } from 'lucide-react';
 
-const ChatMenu = ({ 
-    onViewProfile, 
-    onOpenTheme, 
-    onClearChat, 
-    onBlockUser, 
-    isBlocked 
+const ChatMenu = ({
+  isGroup,
+  onViewProfile,
+  onOpenSearch,
+  onOpenTheme,
+  onClearChat,
+  onBlockUser,
+  onLeaveGroup,
+  isBlocked
 }) => {
-    const [isOpen, setIsOpen] = React.useState(false);
-    const menuRef = React.useRef(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const menuRef = useRef(null);
 
-    // Close menu when clicking outside
-    React.useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (menuRef.current && !menuRef.current.contains(event.target)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-    const menuItems = [
-        { 
-            icon: <User size={18} />, 
-            label: 'View Profile', 
-            onClick: onViewProfile,
-            color: 'text-neo-text'
-        },
-        { 
-            icon: <Trash2 size={18} />, 
-            label: 'Clear Chat', 
-            onClick: onClearChat,
-            color: 'text-neo-text'
-        },
-        { 
-            icon: <ShieldOff size={18} />, 
-            label: isBlocked ? 'Unblock' : 'Block', 
-            onClick: onBlockUser,
-            color: 'text-neo-text'
+  const menuItems = [
+    {
+      icon: isGroup ? <Users size={18} /> : <User size={18} />,
+      label: isGroup ? 'Group Info' : 'View Profile',
+      onClick: onViewProfile,
+      color: 'text-neo-text'
+    },
+    {
+      icon: <Search size={18} />,
+      label: 'Search Messages',
+      onClick: onOpenSearch,
+      color: 'text-neo-text'
+    },
+    {
+      icon: <Palette size={18} />,
+      label: 'Chat Theme',
+      onClick: onOpenTheme,
+      color: 'text-neo-text'
+    },
+    {
+      icon: <Trash2 size={18} />,
+      label: 'Clear Chat',
+      onClick: onClearChat,
+      color: 'text-neo-text'
+    },
+    isGroup
+      ? {
+          icon: <LogOut size={18} />,
+          label: 'Leave Group',
+          onClick: onLeaveGroup,
+          color: 'text-neo-pink'
         }
-    ];
+      : {
+          icon: <ShieldOff size={18} />,
+          label: isBlocked ? 'Unblock User' : 'Block User',
+          onClick: onBlockUser,
+          color: isBlocked ? 'text-neo-primary' : 'text-neo-pink'
+        }
+  ];
 
-    return (
-        <div className="relative" ref={menuRef}>
-            <button 
-                onClick={() => setIsOpen(!isOpen)}
-                className="neo-btn-icon !p-1.5 md:!p-2" 
-                title="Terminal Options"
-            >
-                <MoreVertical size={18} className="md:w-[22px] md:h-[22px] opacity-80" />
-            </button>
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="neo-btn-icon !p-1.5 md:!p-2"
+        title="Chat Options"
+      >
+        <MoreVertical size={18} className="md:w-[22px] md:h-[22px] opacity-80" />
+      </button>
 
-            <AnimatePresence>
-                {isOpen && (
-                    <motion.div
-                        initial={{ opacity: 0, scale: 0.9, y: -10, x: 10 }}
-                        animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
-                        exit={{ opacity: 0, scale: 0.9, y: -10, x: 10 }}
-                        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-                        className="absolute right-0 top-full mt-2 w-48 py-2 neo-glass rounded-2xl z-50 overflow-hidden border border-neo-border shadow-xl"
-                    >
-                        {menuItems.map((item, index) => (
-                            <button
-                                key={index}
-                                onClick={() => {
-                                    item.onClick();
-                                    setIsOpen(false);
-                                }}
-                                className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-neo-surface transition-colors text-left ${item.color}`}
-                            >
-                                <span className="opacity-70 group-hover:opacity-100">{item.icon}</span>
-                                <span className="text-sm font-medium tracking-tight whitespace-nowrap">{item.label}</span>
-                            </button>
-                        ))}
-                    </motion.div>
-                )}
-            </AnimatePresence>
-        </div>
-    );
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9, y: -10, x: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: -10, x: 10 }}
+            transition={{ type: 'spring', damping: 20, stiffness: 300 }}
+            className="absolute right-0 top-full mt-2 w-52 py-2 bg-neo-surface rounded-2xl z-50 overflow-hidden border border-neo-border shadow-2xl"
+          >
+            {menuItems.map((item, index) => (
+              <button
+                key={index}
+                type="button"
+                onClick={() => {
+                  item.onClick?.();
+                  setIsOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-neo-text/5 transition-colors text-left ${item.color}`}
+              >
+                <span className="opacity-75">{item.icon}</span>
+                <span className="text-sm font-medium tracking-tight whitespace-nowrap">{item.label}</span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 };
 
 export default ChatMenu;

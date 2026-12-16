@@ -4,12 +4,15 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './index.css';
 import { ChatProvider } from './context/ChatContext';
+import { CallProvider } from './context/CallContext';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <ChatProvider>
-        <App />
+        <CallProvider>
+          <App />
+        </CallProvider>
       </ChatProvider>
     </BrowserRouter>
   </React.StrictMode>

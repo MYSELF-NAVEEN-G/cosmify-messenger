@@ -13,11 +13,28 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch(console.error);
-export const googleProvider = new GoogleAuthProvider();
-export const appleProvider = new OAuthProvider('apple.com');
-export const db = getFirestore(app);
-export const storage = getStorage(app);
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+  firebaseConfig.projectId &&
+  firebaseConfig.appId
+);
+
+let app = null;
+let auth = null;
+let googleProvider = null;
+let appleProvider = null;
+let db = null;
+let storage = null;
+
+if (isFirebaseConfigured) {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  setPersistence(auth, browserLocalPersistence).catch(console.error);
+  googleProvider = new GoogleAuthProvider();
+  appleProvider = new OAuthProvider('apple.com');
+  db = getFirestore(app);
+  storage = getStorage(app);
+}
+
+export { auth, googleProvider, appleProvider, db, storage };
 export default app;

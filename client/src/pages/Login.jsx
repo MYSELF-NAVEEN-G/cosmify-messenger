@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChat } from '../context/ChatContext';
 import { auth, googleProvider, appleProvider } from '../firebase';
@@ -14,7 +14,7 @@ const Login = () => {
     const [isSignup, setIsSignup] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    
+
     const { user } = useChat();
     const navigate = useNavigate();
 
@@ -34,7 +34,7 @@ const Login = () => {
         try {
             await signInWithPopup(auth, provider);
         } catch (err) {
-            if (['auth/popup-blocked', 'auth/cancelled-popup-request', 'auth/popup-closed-by-user'].includes(err.code)) {
+            if (['auth/popup-blocked', 'auth/cancelled-popup-request'].includes(err.code)) {
                 try {
                     await signInWithRedirect(auth, provider);
                 } catch (redirErr) {
@@ -42,6 +42,9 @@ const Login = () => {
                     setError('Sign in failed. Please check your browser settings.');
                     setLoading(false);
                 }
+            } else if (err.code === 'auth/popup-closed-by-user') {
+                setError('Sign-in popup was closed. Please try again.');
+                setLoading(false);
             } else {
                 console.error("Authentication error:", err);
                 setError('Failed to sign in. Please try again.');
@@ -53,18 +56,23 @@ const Login = () => {
     const handleEmailAuth = async (e) => {
         e.preventDefault();
         setError('');
+        if (password.length < 6) {
+            return setError('Password must be at least 6 characters.');
+        }
         setLoading(true);
         try {
             if (isSignup) {
-                await createUserWithEmailAndPassword(auth, email, password);
+                await createUserWithEmailAndPassword(auth, email.trim(), password);
             } else {
-                await signInWithEmailAndPassword(auth, email, password);
+                await signInWithEmailAndPassword(auth, email.trim(), password);
             }
         } catch (err) {
             console.error("Email auth error:", err);
             let msg = 'Authentication failed.';
             if (err.code === 'auth/user-not-found') msg = 'Account not found. Please sign up.';
             if (err.code === 'auth/wrong-password') msg = 'Incorrect password.';
+            if (err.code === 'auth/invalid-credential') msg = 'Invalid email or password.';
+            if (err.code === 'auth/invalid-email') msg = 'Please enter a valid email address.';
             if (err.code === 'auth/email-already-in-use') msg = 'Email already in use. Please login.';
             if (err.code === 'auth/weak-password') msg = 'Password should be at least 6 characters.';
             setError(msg);
@@ -80,7 +88,7 @@ const Login = () => {
     };
 
     return (
-        <div className="min-h-screen bg-[#0b0b0b] text-white selection:bg-neo-primary/30 overflow-x-hidden custom-scrollbar">
+        <div className="h-screen overflow-y-auto bg-[#0b0b0b] text-white selection:bg-neo-primary/30 overflow-x-hidden custom-scrollbar">
             {/* HERO & LOGIN SECTION */}
             <section className="min-h-screen flex flex-col items-center justify-center relative px-6 py-20 overflow-hidden">
                 {/* Background Decor */}
@@ -94,7 +102,7 @@ const Login = () => {
                     transition={{ duration: 1, ease: "easeOut" }}
                     className="w-full max-w-[450px] p-8 md:p-12 relative z-10 flex flex-col items-center neo-glass border-white/5 rounded-[40px] shadow-2xl"
                 >
-                    <motion.div 
+                    <motion.div
                         layoutId="logo"
                         className="relative w-24 h-24 mb-6"
                     >
@@ -111,7 +119,7 @@ const Login = () => {
                     </p>
 
                     {error && (
-                        <motion.div 
+                        <motion.div
                             initial={{ opacity: 0, scale: 0.9 }}
                             animate={{ opacity: 1, scale: 1 }}
                             className="w-full bg-neo-pink/10 border border-neo-pink/30 text-neo-pink px-4 py-3 rounded-xl mb-6 text-[11px] font-bold uppercase tracking-widest text-center"
@@ -161,7 +169,7 @@ const Login = () => {
                                 </div>
 
                                 <button
-                                    onClick={() => setAuthMode('email')}
+                                    onClick={() => { setError(''); setAuthMode('email'); }}
                                     className="w-full py-4 text-white/40 hover:text-white text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-2 group"
                                 >
                                     <span className="group-hover:scale-110 transition-transform"><Globe size={14} /></span>
@@ -184,7 +192,7 @@ const Login = () => {
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
-                                        className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20 uppercase"
+                                        className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20"
                                     />
                                     <input
                                         type="password"
@@ -192,7 +200,7 @@ const Login = () => {
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         required
-                                        className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20 uppercase"
+                                        className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20"
                                     />
                                 </div>
 
@@ -207,14 +215,14 @@ const Login = () => {
                                 <div className="flex flex-col items-center gap-4 mt-6">
                                     <button
                                         type="button"
-                                        onClick={() => setIsSignup(!isSignup)}
+                                        onClick={() => { setError(''); setIsSignup(!isSignup); }}
                                         className="text-white/40 hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors"
                                     >
                                         {isSignup ? "ALREADY HAVE AN ACCOUNT? LOGIN" : "NEED AN ACCOUNT? SIGN UP"}
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => setAuthMode('social')}
+                                        onClick={() => { setError(''); setAuthMode('social'); }}
                                         className="text-neo-primary hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors flex items-center gap-2"
                                     >
                                         <ChevronDown size={14} className="rotate-90" /> BACK TO SOCIAL
@@ -226,15 +234,15 @@ const Login = () => {
                 </motion.div>
 
                 {/* Scroll Indicator */}
-                <motion.div 
+                <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: 2, duration: 1 }}
                     className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 text-white/20 uppercase font-black tracking-[0.4em] text-[8px]"
                 >
                     <span>Learn More</span>
-                    <motion.div 
-                        animate={{ y: [0, 5, 0] }} 
+                    <motion.div
+                        animate={{ y: [0, 5, 0] }}
                         transition={{ repeat: Infinity, duration: 2 }}
                     >
                         <ChevronDown size={14} />
@@ -268,7 +276,7 @@ const Login = () => {
                                 <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mb-6 group-hover:bg-neo-primary/20 group-hover:text-neo-primary transition-all">
                                     <dev.icon size={28} />
                                 </div>
-                                <h3 className="text-xl font-black tracking-tighter uppercase mb-4 italic italic">{dev.name}</h3>
+                                <h3 className="text-xl font-black tracking-tighter uppercase mb-4 italic">{dev.name}</h3>
                                 <p className="text-[10px] leading-relaxed tracking-[0.2em] uppercase font-bold text-white/40 group-hover:text-white/70 transition-colors">
                                     {dev.desc}
                                 </p>
@@ -319,7 +327,7 @@ const Login = () => {
                         <Logo className="w-16 h-16 text-neo-primary mx-auto opacity-40" />
                         <h2 className="text-4xl md:text-6xl font-black tracking-tighter uppercase italic leading-[0.9]">The Next Era Of Messaging</h2>
                         <p className="text-sm md:text-base text-neo-text-dim tracking-widest uppercase leading-loose max-w-2xl mx-auto">
-                            COSMIFY WAS BORN FROM THE IDEA THAT COMMUNICATION SHOULD BE AS STUNNING AS IT IS FUNCTIONAL. WE'VE BUILT A HUB WHERE STYLE MEETS SPEED, ALLOWING YOU TO EXPRESS YOURSELF FREELY WITHOUT THE CLUTTER OF TRADITIONAL APPS.
+                            COSMIFY WAS BORN FROM THE IDEA THAT COMMUNICATION SHOULD BE AS STUNNING AS IT IS FUNCTIONAL. WE&apos;VE BUILT A HUB WHERE STYLE MEETS SPEED, ALLOWING YOU TO EXPRESS YOURSELF FREELY WITHOUT THE CLUTTER OF TRADITIONAL APPS.
                         </p>
                         <div className="flex justify-center gap-12 pt-10">
                             {[

@@ -1,27 +1,62 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useChat } from '../context/ChatContext';
 import { db } from '../firebase';
-import { 
-  collection, 
-  query, 
-  where, 
-  getDocs, 
-  addDoc, 
-  onSnapshot, 
-  orderBy, 
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  addDoc,
+  onSnapshot,
+  orderBy,
   serverTimestamp,
   doc,
   getDoc,
   updateDoc
 } from 'firebase/firestore';
-import { Search, Plus, Filter, Phone, CheckCheck, Check, Clock, CheckCircle2 } from 'lucide-react';
+import { Search, Plus, Phone, CheckCheck, Check, Clock, CheckCircle2, X, Users, Copy, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+
+const formatChatTime = (ts) => {
+  if (!ts) return '';
+  let date = null;
+  if (typeof ts.toDate === 'function') {
+    date = ts.toDate();
+  } else if (typeof ts.seconds === 'number') {
+    date = new Date(ts.seconds * 1000);
+  } else {
+    date = new Date(ts);
+  }
+  if (!date || Number.isNaN(date.getTime())) return '';
+
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  const yesterday = new Date();
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday';
+  }
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+};
 
 const ChatList = () => {
   const { chats, setChats, setSelectedChat, selectedChat, user } = useChat();
   const [search, setSearch] = useState('');
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups'
   const [searchResults, setSearchResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Refresh typing expiry every 2 seconds if any chat has active typing
+  useEffect(() => {
+    const hasAnyTyping = chats.some(c => c.typing && Object.keys(c.typing).length > 0);
+    if (!hasAnyTyping) return;
+    const interval = setInterval(() => setNowMs(Date.now()), 2000);
+    return () => clearInterval(interval);
+  }, [chats]);
 
   useEffect(() => {
     if (!user?._id) return;
@@ -33,19 +68,17 @@ const ChatList = () => {
     );
 
     const unsubscribe = onSnapshot(q, async (snapshot) => {
-      // 1. Map documents and fetch other participant details
       const allChats = await Promise.all(snapshot.docs.map(async (chatDoc) => {
         const data = chatDoc.data();
 
         if (data.isGroup) {
-          // Group chat — no single "other participant"
           return { _id: chatDoc.id, ...data, isGroup: true };
         }
 
         const otherId = data.participantIds?.find(id => id !== user._id);
         if (!otherId) return null;
         const otherDoc = await getDoc(doc(db, 'users', otherId));
-        
+
         return {
           _id: chatDoc.id,
           ...data,
@@ -53,7 +86,6 @@ const ChatList = () => {
         };
       }));
 
-      // Filter nulls, then deduplicate non-group chats
       const validChats = allChats.filter(Boolean);
       const uniqueChats = [];
       const seenParticipants = new Set();
@@ -79,10 +111,10 @@ const ChatList = () => {
   }, [user?._id, setChats]);
 
   const handleSearch = async (queryText) => {
-    const cleanText = queryText.replace(/\D/g, ''); // Only numbers
-    setSearch(cleanText);
-    
-    if (cleanText.length !== 10) {
+    setSearch(queryText);
+    const cleanDigits = queryText.replace(/\D/g, '');
+
+    if (cleanDigits.length !== 10 || queryText.trim().length > 14) {
       setSearchResults([]);
       return;
     }
@@ -90,17 +122,15 @@ const ChatList = () => {
     try {
       setLoading(true);
       const usersRef = collection(db, 'users');
-      // Search exactly by either the Primary or Secondary Messaging ID via two queries
-      const q1 = query(usersRef, where('phone', '==', cleanText));
-      const q2 = query(usersRef, where('secondaryPhone', '==', cleanText));
-      
+      const q1 = query(usersRef, where('phone', '==', cleanDigits));
+      const q2 = query(usersRef, where('secondaryPhone', '==', cleanDigits));
+
       const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
-      
-      // Combine and filter for unique users matching either field
-      const combined = [...snap1.docs, ...snap2.docs].map(doc => ({ ...doc.data(), _id: doc.id }));
+
+      const combined = [...snap1.docs, ...snap2.docs].map(d => ({ ...d.data(), _id: d.id }));
       const results = Array.from(new Map(combined.map(u => [u._id, u])).values())
         .filter(u => u._id !== user._id);
-      
+
       setSearchResults(results);
     } catch (error) {
       console.error('Search failed:', error);
@@ -111,8 +141,8 @@ const ChatList = () => {
 
   const handleStartChat = async (targetUser) => {
     try {
-      // 1. Check local state FIRST (much faster)
-      const existing = chats.find(c => c.participantIds.includes(targetUser._id));
+      // 1. Check local state FIRST (only 1-on-1 DMs, never groups!)
+      const existing = chats.find(c => !c.isGroup && c.participantIds?.includes(targetUser._id));
       if (existing) {
         setSelectedChat(existing);
         setSearch('');
@@ -124,34 +154,34 @@ const ChatList = () => {
       const chatsRef = collection(db, 'conversations');
       const q = query(chatsRef, where('participantIds', 'array-contains', user._id));
       const snapshot = await getDocs(q);
-      
+
       let existingChatDoc = null;
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.participantIds.includes(targetUser._id)) {
-          existingChatDoc = { _id: doc.id, ...data, otherParticipant: targetUser };
+      snapshot.forEach(d => {
+        const data = d.data();
+        if (!data.isGroup && data.participantIds?.includes(targetUser._id)) {
+          existingChatDoc = { _id: d.id, ...data, otherParticipant: targetUser };
         }
       });
 
       if (existingChatDoc) {
         setSelectedChat(existingChatDoc);
       } else {
-        // 3. Create new conversation ONLY if it truly doesn't exist
         const newChat = {
+          isGroup: false,
           participantIds: [user._id, targetUser._id],
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           unreadCounts: { [user._id]: 0, [targetUser._id]: 0 },
-          lastMessage: { 
-            text: "Tap to start chatting", 
+          lastMessage: {
+            text: "Tap to start chatting",
             senderId: "system",
-            createdAt: serverTimestamp() 
+            createdAt: serverTimestamp()
           }
         };
         const docRef = await addDoc(collection(db, 'conversations'), newChat);
         setSelectedChat({ _id: docRef.id, ...newChat, otherParticipant: targetUser });
       }
-      
+
       setSearch('');
       setSearchResults([]);
     } catch (error) {
@@ -173,170 +203,284 @@ const ChatList = () => {
     }
   };
 
+  const handleCopyMyId = () => {
+    if (!user?.phone) return;
+    navigator.clipboard.writeText(user.phone);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 2000);
+  };
+
+  const unreadTotal = useMemo(
+    () => chats.filter(c => (c.unreadCounts?.[user?._id] || 0) > 0).length,
+    [chats, user?._id]
+  );
+
+  const filteredChats = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return chats.filter((chat) => {
+      if (filterMode === 'unread' && !(chat.unreadCounts?.[user?._id] > 0)) return false;
+      if (filterMode === 'groups' && !chat.isGroup) return false;
+
+      if (!q) return true;
+      const name = chat.isGroup
+        ? (chat.groupName || '')
+        : (chat.otherParticipant?.username || '');
+      const phone = chat.otherParticipant?.phone || '';
+      const lastText = chat.lastMessage?.text || '';
+      return (
+        name.toLowerCase().includes(q) ||
+        phone.includes(q.replace(/\D/g, '') || '__nomatch__') ||
+        lastText.toLowerCase().includes(q)
+      );
+    });
+  }, [chats, filterMode, search, user?._id]);
+
+  const isCompact = user?.chatListView === 'compact';
+  const cleanDigits = search.replace(/\D/g, '');
+  const showDirectorySearch = cleanDigits.length === 10;
+
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      {/* Search Bar Container */}
-      <div className="px-6 py-6 border-b border-neo-border">
+      {/* Search Bar & Filter Pills */}
+      <div className="px-4 md:px-6 pt-5 pb-3 border-b border-neo-border space-y-3">
         <div className="relative group">
-          <div className="relative flex items-center h-[46px] bg-neo-surface border border-neo-border rounded-full px-4 group-focus-within:border-neo-primary transition-all">
-            <Search 
-              size={18} 
-              className="text-neo-text-dim group-focus-within:text-neo-primary transition-colors" 
-              />
+          <div className="relative flex items-center h-[44px] bg-neo-bg/60 border border-neo-border rounded-full px-4 group-focus-within:border-neo-primary transition-all">
+            <Search
+              size={17}
+              className="text-neo-text-dim group-focus-within:text-neo-primary transition-colors flex-shrink-0"
+            />
             <input
               type="text"
               value={search}
-              maxLength="10"
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search by phone number..."
-              className="flex-1 bg-transparent border-none focus:ring-0 outline-none px-4 py-1.5 text-[14px] text-neo-text placeholder:text-neo-text-dim font-light"
+              placeholder="Search chats or 10-digit ID..."
+              className="flex-1 bg-transparent border-none focus:ring-0 outline-none px-3 py-1.5 text-[13px] md:text-[14px] text-neo-text placeholder:text-neo-text-dim font-light"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setSearchResults([]); }}
+                className="p-1 rounded-full text-neo-text-dim hover:text-neo-text transition-colors"
+                title="Clear search"
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* Filter Pills */}
+        <div className="flex items-center gap-2">
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'unread', label: unreadTotal > 0 ? `Unread (${unreadTotal})` : 'Unread' },
+            { id: 'groups', label: 'Groups' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setFilterMode(tab.id)}
+              className={`px-3.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                filterMode === tab.id
+                  ? 'bg-neo-primary text-black border-neo-primary'
+                  : 'bg-transparent text-neo-text-dim border-neo-border hover:text-neo-text'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Results or Chat List */}
-      <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2 custom-scrollbar">
-        <AnimatePresence mode="popLayout">
-          {search.length > 0 ? (
-            // Search Results...
-            search.length === 10 && (
-              loading ? (
-                <div className="flex justify-center py-10">
-                  <div className="w-8 h-8 border-2 border-neo-primary border-t-transparent rounded-full animate-spin" />
-                </div>
-              ) : searchResults.length > 0 ? (
-                searchResults.map((u) => (
-                  <motion.div
-                    key={u._id}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    onClick={() => handleStartChat(u)}
-                    className="flex items-center gap-4 px-4 py-3 bg-neo-surface border border-neo-border rounded-2xl hover:border-neo-primary/40 cursor-pointer group transition-all"
-                  >
-                    <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-neo-border group-hover:border-neo-primary transition-all">
-                       <img src={u.avatar} alt={u.username} className="w-full h-full object-cover" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      {u.isBanned ? (
-                        <div className="flex items-center gap-1.5 mb-1 text-left justify-start">
-                          <div className="bg-red-500/10 border border-red-500/30 px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm">
-                            <h4 className="font-bold text-[14px] text-red-500 uppercase tracking-widest">
-                              Banned User
-                            </h4>
-                          </div>
-                        </div>
-                      ) : u.isPremium ? (
-                        <div className="flex items-center gap-1.5 mb-1 text-left justify-start">
-                          <div className="bg-white px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm border border-black/5">
-                            <h4 className="font-bold text-[14px] text-black">
-                              {u.username}
-                            </h4>
-                            <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
-                          </div>
-                        </div>
-                      ) : (
-                        <h4 className="font-semibold text-[15px] text-neo-text truncate text-left">{u.username}</h4>
-                      )}
-                      <div className="flex items-center gap-1.5 text-[11px] text-neo-text-dim font-bold uppercase tracking-widest">
-                        <Phone size={10} /> {u.phone}
+      <div className="flex-1 overflow-y-auto px-3 md:px-4 py-2 space-y-1.5 custom-scrollbar">
+        {/* Global Directory Match (when 10-digit ID is entered) */}
+        {showDirectorySearch && (
+          <div className="mb-3 space-y-2">
+            <p className="px-2 text-[10px] font-black uppercase tracking-widest text-neo-primary">
+              Directory Lookup · {cleanDigits}
+            </p>
+            {loading ? (
+              <div className="flex justify-center py-4">
+                <div className="w-6 h-6 border-2 border-neo-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : searchResults.length > 0 ? (
+              searchResults.map((u) => (
+                <motion.div
+                  key={u._id}
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  onClick={() => handleStartChat(u)}
+                  className="flex items-center gap-3 px-4 py-3 bg-neo-primary/5 border border-neo-primary/30 rounded-2xl hover:border-neo-primary cursor-pointer group transition-all"
+                >
+                  <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-neo-border group-hover:border-neo-primary transition-all flex-shrink-0">
+                    <img src={u.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.username}`} alt={u.username} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    {u.isBanned ? (
+                      <div className="bg-red-500/10 border border-red-500/30 px-2 py-0.5 rounded-md inline-flex items-center gap-1.5 mb-0.5">
+                        <h4 className="font-bold text-[13px] text-red-500 uppercase tracking-widest">Banned User</h4>
                       </div>
+                    ) : u.isPremium ? (
+                      <div className="bg-white px-2 py-0.5 rounded-md inline-flex items-center gap-1.5 shadow-sm border border-black/5 mb-0.5">
+                        <h4 className="font-bold text-[13px] text-black">{u.username}</h4>
+                        <CheckCircle2 size={13} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                      </div>
+                    ) : (
+                      <h4 className="font-semibold text-[14px] text-neo-text truncate text-left">{u.username}</h4>
+                    )}
+                    <div className="flex items-center gap-1.5 text-[11px] text-neo-text-dim font-bold uppercase tracking-widest">
+                      <Phone size={10} /> {u.phone}
                     </div>
-                    <Plus size={20} className="text-neo-primary opacity-40 group-hover:opacity-100" />
-                  </motion.div>
-                ))
-              ) : null
-            )
-          ) : (
-            chats.map((chat) => {
+                  </div>
+                  <Plus size={18} className="text-neo-primary opacity-60 group-hover:opacity-100" />
+                </motion.div>
+              ))
+            ) : (
+              <p className="text-center text-neo-text-dim text-[11px] py-3 uppercase tracking-widest opacity-60">
+                No user found with ID {cleanDigits}
+              </p>
+            )}
+          </div>
+        )}
+
+        <AnimatePresence mode="popLayout">
+          {filteredChats.length > 0 ? (
+            filteredChats.map((chat) => {
               const other = chat.otherParticipant;
               const isSelected = selectedChat?._id === chat._id;
               const unreadCount = chat.unreadCounts?.[user._id] || 0;
-              
+
+              const typingEntries = chat.typing ? Object.entries(chat.typing) : [];
+              const activeTyper = typingEntries.find(([uid, ts]) => uid !== user._id && typeof ts === 'number' && nowMs - ts < 5000);
+
               return (
                 <motion.div
                   key={chat._id}
                   layout
                   onClick={() => handleSelectChatClick(chat)}
-                  className={`flex items-center gap-4 px-4 py-4 cursor-pointer rounded-2xl transition-all duration-300 relative group overflow-hidden ${
-                    isSelected 
-                        ? 'bg-neo-primary/10 border-neo-primary/30' 
-                        : 'hover:bg-neo-surface border border-transparent'
+                  className={`flex items-center gap-3.5 px-3.5 ${isCompact ? 'py-2.5' : 'py-3.5'} cursor-pointer rounded-2xl transition-all duration-200 relative group overflow-hidden ${
+                    isSelected
+                      ? 'bg-neo-primary/10 border border-neo-primary/30'
+                      : 'hover:bg-neo-text/5 border border-transparent'
                   }`}
                 >
                   {isSelected && (
-                      <div className="absolute left-0 top-0 bottom-0 w-1 bg-neo-primary" />
+                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-neo-primary" />
                   )}
 
-                  <div className="relative w-14 h-14 rounded-full overflow-hidden border-2 border-neo-surface flex-shrink-0 group-hover:border-neo-purple/40 transition-colors">
-                    <img 
+                  <div className={`relative ${isCompact ? 'w-11 h-11' : 'w-13 h-13'} rounded-full overflow-hidden border-2 border-neo-border flex-shrink-0 group-hover:border-neo-primary/40 transition-colors`}>
+                    <img
                       src={chat.isGroup
-                        ? chat.groupAvatar
-                        : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username}`)}
-                      alt="Identity" 
-                      className="w-full h-full object-cover" 
+                        ? (chat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${chat.groupSeed || chat._id}`)
+                        : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)}
+                      alt="Identity"
+                      className="w-full h-full object-cover"
                     />
+                    {!chat.isGroup && other?.status === 'online' && other?.lastSeenPrivacy !== 'nobody' && (
+                      <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 bg-neo-primary rounded-full ring-2 ring-neo-surface" />
+                    )}
                   </div>
-                  
+
                   <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-center mb-1">
+                    <div className="flex justify-between items-center mb-0.5">
                       <div className="flex items-center gap-1.5 flex-1 min-w-0">
                         {other?.isBanned ? (
                           <div className="bg-red-500/10 border border-red-500/30 px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm">
-                            <h4 className="font-bold text-[14px] text-red-500 uppercase tracking-widest truncate max-w-[120px]">
+                            <h4 className="font-bold text-[13px] text-red-500 uppercase tracking-widest truncate max-w-[120px]">
                               Banned User
                             </h4>
                           </div>
                         ) : other?.isPremium ? (
                           <div className="bg-white px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm border border-black/5">
-                            <h4 className="font-bold text-[14px] text-black truncate max-w-[120px]">
+                            <h4 className="font-bold text-[13px] text-black truncate max-w-[130px]">
                               {chat.isGroup ? chat.groupName : (other?.username || other?.phone)}
                             </h4>
-                            <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                            <CheckCircle2 size={13} className="text-blue-500 fill-blue-500/10 shrink-0" />
                           </div>
                         ) : (
-                          <h4 className={`font-semibold text-[15px] truncate transition-colors ${isSelected || unreadCount > 0 ? 'text-neo-text' : 'text-neo-text-dim'}`}>
-                            {chat.isGroup
-                              ? chat.groupName
-                              : (other?.username || (other?.phone ? `ID: ${other.phone}` : 'Unknown Agent'))}
+                          <h4 className={`font-semibold text-[14px] md:text-[15px] truncate transition-colors flex items-center gap-1.5 ${isSelected || unreadCount > 0 ? 'text-neo-text' : 'text-neo-text/90'}`}>
+                            {chat.isGroup && <Users size={13} className="text-neo-primary flex-shrink-0" />}
+                            <span className="truncate">
+                              {chat.isGroup
+                                ? chat.groupName
+                                : (other?.username || (other?.phone ? `ID: ${other.phone}` : 'Unknown User'))}
+                            </span>
                           </h4>
                         )}
                       </div>
-                      <span className={`text-[10px] font-bold tracking-tighter ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
-                        {chat.updatedAt ? new Date(chat.updatedAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                      <span className={`text-[10px] font-bold tracking-tighter ml-2 flex-shrink-0 ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
+                        {formatChatTime(chat.updatedAt)}
                       </span>
                     </div>
+
                     <div className="flex items-center justify-between gap-1.5 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        {chat.lastMessage?.senderId === user._id && (
+                        {!activeTyper && chat.lastMessage?.senderId === user._id && (
                           <div className="flex-shrink-0">
                             {chat.lastMessage?.status === 'sending' ? (
                               <Clock size={10} className="text-neo-primary" />
                             ) : chat.lastMessage?.status === 'seen' ? (
-                                <CheckCheck size={12} className="text-neo-secondary" />
+                              <CheckCheck size={12} className="text-neo-cyan" />
                             ) : (
-                                <Check size={12} className="text-neo-text-dim" />
+                              <Check size={12} className="text-neo-text-dim" />
                             )}
                           </div>
                         )}
-                        <p className={`text-[13px] truncate font-light transition-all ${unreadCount > 0 ? 'text-neo-text' : 'text-neo-text-dim opacity-70 group-hover:opacity-100'}`}>
-                          {chat.lastMessage?.text || 'Signal established...'}
-                        </p>
+                        {activeTyper ? (
+                          <p className="text-[12px] text-neo-primary font-semibold italic truncate">
+                            typing...
+                          </p>
+                        ) : (
+                          <p className={`text-[13px] truncate font-light transition-all ${unreadCount > 0 ? 'text-neo-text font-normal' : 'text-neo-text-dim opacity-75 group-hover:opacity-100'}`}>
+                            {chat.lastMessage?.text || 'Signal established...'}
+                          </p>
+                        )}
                       </div>
-                      
+
                       {unreadCount > 0 && (
-                         <div className="flex-shrink-0 w-5 h-5 rounded-full bg-neo-primary flex items-center justify-center shadow-lg shadow-neo-primary/30">
-                            <span className="text-[10px] font-black text-black">{unreadCount}</span>
-                         </div>
+                        <div className="flex-shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-neo-primary flex items-center justify-center shadow-lg shadow-neo-primary/30">
+                          <span className="text-[10px] font-black text-black">{unreadCount > 99 ? '99+' : unreadCount}</span>
+                        </div>
                       )}
                     </div>
                   </div>
                 </motion.div>
               );
             })
+          ) : !showDirectorySearch && (
+            <div className="flex flex-col items-center justify-center py-16 px-6 text-center opacity-60">
+              <MessageSquarePlus size={36} className="text-neo-primary mb-3 opacity-60" />
+              <p className="text-xs font-bold uppercase tracking-widest text-neo-text mb-1">
+                {search ? 'No Matching Chats' : filterMode === 'unread' ? 'All Caught Up' : filterMode === 'groups' ? 'No Groups Yet' : 'No Conversations Yet'}
+              </p>
+              <p className="text-[11px] text-neo-text-dim max-w-[220px]">
+                {search
+                  ? 'Enter a full 10-digit Cosmify ID above to find a new contact.'
+                  : 'Enter a friend\'s 10-digit Cosmify ID in the search bar or create a group.'}
+              </p>
+            </div>
           )}
         </AnimatePresence>
       </div>
+
+      {/* Own ID Footer Bar */}
+      {user?.phone && (
+        <div className="px-4 py-2.5 border-t border-neo-border bg-neo-surface/80 flex items-center justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">My ID:</span>
+            <span className="text-xs font-mono font-bold text-neo-primary tracking-widest truncate">{user.phone}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyMyId}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neo-text/5 hover:bg-neo-primary/15 text-[10px] font-bold uppercase tracking-wider text-neo-text-dim hover:text-neo-primary transition-colors"
+            title="Copy your 10-digit Cosmify ID"
+          >
+            {copiedId ? <Check size={12} className="text-neo-primary" /> : <Copy size={12} />}
+            <span>{copiedId ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };
