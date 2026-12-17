@@ -76,7 +76,7 @@ const ChatPage = () => {
       </AnimatePresence>
 
       {/* Main Chat Hub Panel */}
-      <main className={`flex-1 h-full relative z-10 flex flex-col overflow-hidden shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
+      <main className={`flex-1 w-full min-w-0 h-full relative z-10 flex flex-col overflow-hidden md:shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
         <ChatBox />
       </main>
 

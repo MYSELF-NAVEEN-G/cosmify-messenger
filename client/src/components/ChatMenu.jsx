@@ -1,12 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Users, Palette, Trash2, ShieldOff, MoreVertical, Search, LogOut } from 'lucide-react';
+import { User, Users, Palette, Trash2, ShieldOff, MoreVertical, Search, LogOut, Pin, BellOff, Bell, Archive, FolderOpen } from 'lucide-react';
 
 const ChatMenu = ({
   isGroup,
   onViewProfile,
   onOpenSearch,
+  onOpenSharedMedia,
   onOpenTheme,
+  isPinned,
+  onTogglePin,
+  isMuted,
+  onToggleMute,
+  isArchived,
+  onToggleArchive,
   onClearChat,
   onBlockUser,
   onLeaveGroup,
@@ -39,9 +46,33 @@ const ChatMenu = ({
       color: 'text-neo-text'
     },
     {
+      icon: <FolderOpen size={18} />,
+      label: 'Media, Links & Starred',
+      onClick: onOpenSharedMedia,
+      color: 'text-neo-text'
+    },
+    {
       icon: <Palette size={18} />,
       label: 'Chat Theme',
       onClick: onOpenTheme,
+      color: 'text-neo-text'
+    },
+    {
+      icon: <Pin size={18} />,
+      label: isPinned ? 'Unpin Chat' : 'Pin Chat',
+      onClick: onTogglePin,
+      color: 'text-neo-text'
+    },
+    {
+      icon: isMuted ? <Bell size={18} /> : <BellOff size={18} />,
+      label: isMuted ? 'Unmute Notifications' : 'Mute Notifications',
+      onClick: onToggleMute,
+      color: 'text-neo-text'
+    },
+    {
+      icon: <Archive size={18} />,
+      label: isArchived ? 'Unarchive Chat' : 'Archive Chat',
+      onClick: onToggleArchive,
       color: 'text-neo-text'
     },
     {

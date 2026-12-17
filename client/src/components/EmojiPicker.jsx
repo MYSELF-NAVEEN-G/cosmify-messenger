@@ -115,7 +115,7 @@ const EmojiPicker = ({ isOpen, mode = 'emojis', onModeChange, onClose, onSelect,
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.95 }}
           transition={{ duration: 0.15 }}
-          className="absolute bottom-full left-0 mb-3 w-76 sm:w-84 bg-neo-surface border border-neo-border rounded-3xl shadow-2xl overflow-hidden z-50"
+          className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-1.5rem))] bg-neo-surface border border-neo-border rounded-3xl shadow-2xl overflow-hidden z-50"
         >
           {/* Mode Switcher: Emojis | Stickers */}
           <div className="grid grid-cols-2 p-1.5 gap-1 border-b border-neo-border bg-neo-bg/60">

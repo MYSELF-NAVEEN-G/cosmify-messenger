@@ -14,8 +14,9 @@ import {
   getDoc,
   updateDoc
 } from 'firebase/firestore';
-import { Search, Plus, Phone, CheckCheck, Check, Clock, CheckCircle2, X, Users, Copy, MessageSquarePlus } from 'lucide-react';
+import { Search, Plus, Phone, CheckCheck, Check, Clock, CheckCircle2, X, Users, Copy, MessageSquarePlus, Pin, BellOff, Archive } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import StoryModal from './StoryModal';
 
 const formatChatTime = (ts) => {
   if (!ts) return '';
@@ -44,11 +45,19 @@ const formatChatTime = (ts) => {
 const ChatList = () => {
   const { chats, setChats, setSelectedChat, selectedChat, user } = useChat();
   const [search, setSearch] = useState('');
-  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups'
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups' | 'archived'
   const [searchResults, setSearchResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [storyModal, setStoryModal] = useState({ open: false, mode: 'view', index: 0 });
+  const [draftTick, setDraftTick] = useState(0);
+
+  useEffect(() => {
+    const refreshDrafts = () => setDraftTick((t) => t + 1);
+    window.addEventListener('cosmify-draft-updated', refreshDrafts);
+    return () => window.removeEventListener('cosmify-draft-updated', refreshDrafts);
+  }, []);
 
   // Refresh typing expiry every 2 seconds if any chat has active typing
   useEffect(() => {
@@ -210,30 +219,107 @@ const ChatList = () => {
     setTimeout(() => setCopiedId(false), 2000);
   };
 
+  const pinnedIds = useMemo(() => new Set(user?.pinnedChats || []), [user?.pinnedChats]);
+  const mutedIds = useMemo(() => new Set(user?.mutedChats || []), [user?.mutedChats]);
+  const archivedIds = useMemo(() => new Set(user?.archivedChats || []), [user?.archivedChats]);
+
   const unreadTotal = useMemo(
-    () => chats.filter(c => (c.unreadCounts?.[user?._id] || 0) > 0).length,
-    [chats, user?._id]
+    () => chats.filter(c => !archivedIds.has(c._id) && (c.unreadCounts?.[user?._id] || 0) > 0).length,
+    [chats, user?._id, archivedIds]
   );
+
+  const archivedTotal = useMemo(
+    () => chats.filter(c => archivedIds.has(c._id)).length,
+    [chats, archivedIds]
+  );
+
+  const activeStories = useMemo(() => {
+    const now = Date.now();
+    const list = [];
+    if (user?.activeStory && user.activeStory.expiresAtMs > now) {
+      list.push({ owner: user, story: user.activeStory, chat: null });
+    }
+    chats.forEach((chat) => {
+      const other = chat.otherParticipant;
+      if (!chat.isGroup && other?.activeStory && other.activeStory.expiresAtMs > now) {
+        list.push({ owner: other, story: other.activeStory, chat });
+      }
+    });
+    return list;
+  }, [chats, user]);
+
+  const handleSaveStory = async (storyObj) => {
+    if (!user?._id) return;
+    await updateDoc(doc(db, 'users', user._id), { activeStory: storyObj });
+  };
+
+  const handleDeleteStory = async () => {
+    if (!user?._id) return;
+    await updateDoc(doc(db, 'users', user._id), { activeStory: null });
+  };
+
+  const handleReplyToStory = async (storyItem, replyText) => {
+    if (!storyItem?.chat?._id || !user?._id) return;
+    const otherId = storyItem.owner._id;
+    const preview = storyItem.story.text
+      ? `"${storyItem.story.text.slice(0, 40)}"`
+      : 'your photo status';
+    const fullText = `Replied to ${preview}: ${replyText}`;
+
+    await addDoc(collection(db, 'messages'), {
+      conversationId: storyItem.chat._id,
+      senderId: user._id,
+      text: fullText,
+      type: 'text',
+      status: 'sent',
+      readBy: [user._id],
+      createdAt: serverTimestamp()
+    });
+    await updateDoc(doc(db, 'conversations', storyItem.chat._id), {
+      lastMessage: {
+        text: fullText,
+        senderId: user._id,
+        status: 'sent',
+        createdAt: serverTimestamp()
+      },
+      [`unreadCounts.${otherId}`]: (storyItem.chat.unreadCounts?.[otherId] || 0) + 1,
+      updatedAt: serverTimestamp()
+    });
+    setSelectedChat(storyItem.chat);
+  };
 
   const filteredChats = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return chats.filter((chat) => {
-      if (filterMode === 'unread' && !(chat.unreadCounts?.[user?._id] > 0)) return false;
-      if (filterMode === 'groups' && !chat.isGroup) return false;
+    return chats
+      .filter((chat) => {
+        const isArch = archivedIds.has(chat._id);
+        if (filterMode === 'archived') {
+          if (!isArch) return false;
+        } else if (isArch) {
+          return false;
+        }
 
-      if (!q) return true;
-      const name = chat.isGroup
-        ? (chat.groupName || '')
-        : (chat.otherParticipant?.username || '');
-      const phone = chat.otherParticipant?.phone || '';
-      const lastText = chat.lastMessage?.text || '';
-      return (
-        name.toLowerCase().includes(q) ||
-        phone.includes(q.replace(/\D/g, '') || '__nomatch__') ||
-        lastText.toLowerCase().includes(q)
-      );
-    });
-  }, [chats, filterMode, search, user?._id]);
+        if (filterMode === 'unread' && !(chat.unreadCounts?.[user?._id] > 0)) return false;
+        if (filterMode === 'groups' && !chat.isGroup) return false;
+
+        if (!q) return true;
+        const name = chat.isGroup
+          ? (chat.groupName || '')
+          : (chat.otherParticipant?.username || '');
+        const phone = chat.otherParticipant?.phone || '';
+        const lastText = chat.lastMessage?.text || '';
+        return (
+          name.toLowerCase().includes(q) ||
+          phone.includes(q.replace(/\D/g, '') || '__nomatch__') ||
+          lastText.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aPinned = pinnedIds.has(a._id) ? 1 : 0;
+        const bPinned = pinnedIds.has(b._id) ? 1 : 0;
+        return bPinned - aPinned;
+      });
+  }, [chats, filterMode, search, user?._id, pinnedIds, archivedIds]);
 
   const isCompact = user?.chatListView === 'compact';
   const cleanDigits = search.replace(/\D/g, '');
@@ -270,16 +356,19 @@ const ChatList = () => {
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {[
             { id: 'all', label: 'All' },
             { id: 'unread', label: unreadTotal > 0 ? `Unread (${unreadTotal})` : 'Unread' },
-            { id: 'groups', label: 'Groups' }
+            { id: 'groups', label: 'Groups' },
+            ...(archivedTotal > 0 || filterMode === 'archived'
+              ? [{ id: 'archived', label: `Archived (${archivedTotal})` }]
+              : [])
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setFilterMode(tab.id)}
-              className={`px-3.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider transition-all border ${
+              className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border ${
                 filterMode === tab.id
                   ? 'bg-neo-primary text-black border-neo-primary'
                   : 'bg-transparent text-neo-text-dim border-neo-border hover:text-neo-text'
@@ -289,6 +378,77 @@ const ChatList = () => {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* 24h Status / Stories Strip */}
+      <div className="px-4 md:px-6 py-3 border-b border-neo-border bg-neo-surface/40 flex items-center gap-3 overflow-x-auto no-scrollbar flex-shrink-0">
+        {(() => {
+          const ownIndex = activeStories.findIndex((s) => s.owner._id === user?._id);
+          const hasOwn = ownIndex !== -1;
+          return (
+            <div className="flex flex-col items-center gap-1 flex-shrink-0 relative">
+              <button
+                type="button"
+                onClick={() =>
+                  hasOwn
+                    ? setStoryModal({ open: true, mode: 'view', index: ownIndex })
+                    : setStoryModal({ open: true, mode: 'create', index: 0 })
+                }
+                className={`relative w-12 h-12 rounded-full p-[2px] transition-transform active:scale-95 ${
+                  hasOwn
+                    ? 'bg-gradient-to-tr from-neo-primary via-neo-cyan to-neo-pink'
+                    : 'border-2 border-dashed border-neo-border hover:border-neo-primary'
+                }`}
+                title={hasOwn ? 'View My Status' : 'Add 24h Status'}
+              >
+                <img
+                  src={user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || 'me'}`}
+                  alt="My Status"
+                  className="w-full h-full rounded-full object-cover bg-neo-bg border-2 border-neo-surface"
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => setStoryModal({ open: true, mode: 'create', index: 0 })}
+                title="Update Status"
+                className="absolute bottom-4 right-0 w-5 h-5 rounded-full bg-neo-primary text-black border-2 border-neo-surface flex items-center justify-center shadow"
+              >
+                <Plus size={11} strokeWidth={3} />
+              </button>
+              <span className="text-[10px] font-semibold text-neo-text-dim truncate max-w-[54px]">
+                {hasOwn ? 'My Status' : 'Add Status'}
+              </span>
+            </div>
+          );
+        })()}
+
+        {activeStories
+          .filter((s) => s.owner._id !== user?._id)
+          .map((item) => {
+            const realIdx = activeStories.findIndex((x) => x.owner._id === item.owner._id);
+            return (
+              <button
+                key={item.owner._id}
+                type="button"
+                onClick={() => setStoryModal({ open: true, mode: 'view', index: realIdx })}
+                className="flex flex-col items-center gap-1 flex-shrink-0 group"
+              >
+                <div className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-neo-primary via-neo-cyan to-neo-pink group-hover:scale-105 transition-transform">
+                  <img
+                    src={
+                      item.owner.avatar ||
+                      `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.owner.username || 'user'}`
+                    }
+                    alt={item.owner.username}
+                    className="w-full h-full rounded-full object-cover bg-neo-bg border-2 border-neo-surface"
+                  />
+                </div>
+                <span className="text-[10px] font-medium text-neo-text truncate max-w-[56px]">
+                  {item.owner.username}
+                </span>
+              </button>
+            );
+          })}
       </div>
 
       {/* Results or Chat List */}
@@ -349,6 +509,15 @@ const ChatList = () => {
               const other = chat.otherParticipant;
               const isSelected = selectedChat?._id === chat._id;
               const unreadCount = chat.unreadCounts?.[user._id] || 0;
+              const isPinned = pinnedIds.has(chat._id);
+              const isMuted = mutedIds.has(chat._id);
+              let draftText = '';
+              try {
+                // draftTick dependency triggers fresh read when drafts change
+                draftText = (draftTick >= 0 && localStorage.getItem(`cosmify_draft_${chat._id}`)) || '';
+              } catch {
+                draftText = '';
+              }
 
               const typingEntries = chat.typing ? Object.entries(chat.typing) : [];
               const activeTyper = typingEntries.find(([uid, ts]) => uid !== user._id && typeof ts === 'number' && nowMs - ts < 5000);
@@ -408,14 +577,18 @@ const ChatList = () => {
                           </h4>
                         )}
                       </div>
-                      <span className={`text-[10px] font-bold tracking-tighter ml-2 flex-shrink-0 ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
-                        {formatChatTime(chat.updatedAt)}
-                      </span>
+                      <div className="flex items-center gap-1 ml-2 flex-shrink-0">
+                        {isPinned && <Pin size={11} className="text-neo-primary" />}
+                        {isMuted && <BellOff size={11} className="text-neo-text-dim" />}
+                        <span className={`text-[10px] font-bold tracking-tighter ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
+                          {formatChatTime(chat.updatedAt)}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-1.5 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        {!activeTyper && chat.lastMessage?.senderId === user._id && (
+                        {!activeTyper && !draftText && chat.lastMessage?.senderId === user._id && (
                           <div className="flex-shrink-0">
                             {chat.lastMessage?.status === 'sending' ? (
                               <Clock size={10} className="text-neo-primary" />
@@ -429,6 +602,11 @@ const ChatList = () => {
                         {activeTyper ? (
                           <p className="text-[12px] text-neo-primary font-semibold italic truncate">
                             typing...
+                          </p>
+                        ) : draftText ? (
+                          <p className="text-[12px] truncate">
+                            <span className="text-neo-pink font-bold mr-1">Draft:</span>
+                            <span className="text-neo-text-dim">{draftText}</span>
                           </p>
                         ) : (
                           <p className={`text-[13px] truncate font-light transition-all ${unreadCount > 0 ? 'text-neo-text font-normal' : 'text-neo-text-dim opacity-75 group-hover:opacity-100'}`}>
@@ -449,9 +627,11 @@ const ChatList = () => {
             })
           ) : !showDirectorySearch && (
             <div className="flex flex-col items-center justify-center py-16 px-6 text-center opacity-60">
-              <MessageSquarePlus size={36} className="text-neo-primary mb-3 opacity-60" />
+              {filterMode === 'archived'
+                ? <Archive size={36} className="text-neo-primary mb-3 opacity-60" />
+                : <MessageSquarePlus size={36} className="text-neo-primary mb-3 opacity-60" />}
               <p className="text-xs font-bold uppercase tracking-widest text-neo-text mb-1">
-                {search ? 'No Matching Chats' : filterMode === 'unread' ? 'All Caught Up' : filterMode === 'groups' ? 'No Groups Yet' : 'No Conversations Yet'}
+                {search ? 'No Matching Chats' : filterMode === 'unread' ? 'All Caught Up' : filterMode === 'groups' ? 'No Groups Yet' : filterMode === 'archived' ? 'No Archived Chats' : 'No Conversations Yet'}
               </p>
               <p className="text-[11px] text-neo-text-dim max-w-[220px]">
                 {search
@@ -481,6 +661,17 @@ const ChatList = () => {
           </button>
         </div>
       )}
+      <StoryModal
+        isOpen={storyModal.open}
+        mode={storyModal.mode}
+        stories={activeStories}
+        initialIndex={storyModal.index}
+        currentUserId={user?._id}
+        onClose={() => setStoryModal((prev) => ({ ...prev, open: false }))}
+        onSaveStory={handleSaveStory}
+        onDeleteStory={handleDeleteStory}
+        onReplyToStory={handleReplyToStory}
+      />
     </div>
   );
 };

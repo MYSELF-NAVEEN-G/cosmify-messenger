@@ -2,32 +2,12 @@ import { createContext, useContext, useState, useEffect, useRef, useCallback } f
 import { auth, db, isFirebaseConfigured } from '../firebase';
 import { onAuthStateChanged, signOut, getRedirectResult } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { playNotificationChime } from '../utils/themes';
 
 const ChatContext = createContext();
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const useChat = () => useContext(ChatContext);
-
-const playNotificationChime = () => {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(740, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.24);
-  } catch {
-    // Audio playback may be blocked prior to user interaction
-  }
-};
 
 export const ChatProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -40,6 +20,8 @@ export const ChatProvider = ({ children }) => {
   const selectedChatIdRef = useRef(null);
   const prevLastMsgMapRef = useRef(null);
   const notificationSoundRef = useRef(true);
+  const notificationSoundStyleRef = useRef('classic');
+  const mutedChatsRef = useRef([]);
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?._id || null;
@@ -47,7 +29,9 @@ export const ChatProvider = ({ children }) => {
 
   useEffect(() => {
     notificationSoundRef.current = user?.notificationSound !== false;
-  }, [user?.notificationSound]);
+    notificationSoundStyleRef.current = user?.notificationSoundStyle || 'classic';
+    mutedChatsRef.current = Array.isArray(user?.mutedChats) ? user.mutedChats : [];
+  }, [user?.notificationSound, user?.notificationSoundStyle, user?.mutedChats]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -168,7 +152,9 @@ export const ChatProvider = ({ children }) => {
       const isFromOther = lm.senderId && lm.senderId !== user._id && lm.senderId !== 'system';
       const isBackgroundChat = selectedChatIdRef.current !== c._id;
 
-      if (isNew && isFromOther && isBackgroundChat) {
+      const isMuted = mutedChatsRef.current.includes(c._id);
+
+      if (isNew && isFromOther && isBackgroundChat && !isMuted) {
         const senderTitle = c.isGroup
           ? c.groupName
           : (c.otherParticipant?.username || c.otherParticipant?.phone || 'New Message');
@@ -190,7 +176,7 @@ export const ChatProvider = ({ children }) => {
         ]);
 
         if (notificationSoundRef.current) {
-          playNotificationChime();
+          playNotificationChime(notificationSoundStyleRef.current);
         }
 
         setTimeout(() => {

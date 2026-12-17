@@ -39,7 +39,12 @@ import {
   Phone,
   Video,
   Wifi,
-  Sticker
+  Sticker,
+  Pin,
+  Pencil,
+  BarChart2,
+  Sparkles,
+  EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -49,6 +54,19 @@ import ThemeSelector from './ThemeSelector';
 import Logo from './Logo';
 import GroupInfoDrawer from './GroupInfoDrawer';
 import EmojiPicker from './EmojiPicker';
+import PollModal from './PollModal';
+import ForwardModal from './ForwardModal';
+import SharedMediaModal from './SharedMediaModal';
+import { themes } from '../utils/themes';
+
+const SLASH_COMMANDS = [
+  { cmd: '/poll', desc: 'Create an interactive in-chat poll' },
+  { cmd: '/flip', desc: 'Flip a coin (Heads or Tails)' },
+  { cmd: '/roll', desc: 'Roll a 6-sided dice' },
+  { cmd: '/shrug', desc: 'Insert ¯\\_(ツ)_/¯' },
+  { cmd: '/spoiler', desc: 'Wrap hidden ||spoiler text||' },
+  { cmd: '/spark', desc: 'Send a hype anime spark!' }
+];
 
 const formatLastSeen = (ts) => {
   if (!ts) return 'offline';
@@ -94,6 +112,11 @@ const ChatBox = () => {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [pickerMode, setPickerMode] = useState('emojis'); // 'emojis' | 'stickers'
   const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [forwardTarget, setForwardTarget] = useState(null);
+  const [isPollModalOpen, setIsPollModalOpen] = useState(false);
+  const [isSharedMediaOpen, setIsSharedMediaOpen] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   // Voice recording states
   const [isRecording, setIsRecording] = useState(false);
@@ -115,23 +138,43 @@ const ChatBox = () => {
 
   const fileInputRef = useRef();
   const textInputRef = useRef();
+  const feedRef = useRef();
   const scrollRef = useRef();
 
   const otherParticipant = liveOtherUser || selectedChat?.otherParticipant;
   const isBlocked = !selectedChat?.isGroup && user?.blockedUsers?.includes(otherParticipant?._id);
   const chatTheme = selectedChat?.theme || user?.defaultTheme || 'default';
-  const wallpaper = user?.chatWallpaper || 'doodle';
+  const wallpaper = user?.chatWallpaper || 'auto';
 
-  // Reset transient UI when switching chats
+  const isChatPinned = Boolean(selectedChat?._id && user?.pinnedChats?.includes(selectedChat._id));
+  const isChatMuted = Boolean(selectedChat?._id && user?.mutedChats?.includes(selectedChat._id));
+  const isChatArchived = Boolean(selectedChat?._id && user?.archivedChats?.includes(selectedChat._id));
+
+  // Reset transient UI & restore per-chat draft when switching chats
   useEffect(() => {
     setShowSearch(false);
     setChatSearchQuery('');
     setMatchIndex(0);
     setReplyingTo(null);
+    setEditingMessage(null);
+    setForwardTarget(null);
+    setIsSharedMediaOpen(false);
+    setShowScrollBottom(false);
     setShowEmojiPicker(false);
     setImagePreview(null);
     setError(null);
     setLiveOtherUser(null);
+
+    if (selectedChat?._id) {
+      try {
+        const savedDraft = localStorage.getItem(`cosmify_draft_${selectedChat._id}`) || '';
+        setNewMessage(savedDraft);
+      } catch {
+        setNewMessage('');
+      }
+    } else {
+      setNewMessage('');
+    }
   }, [selectedChat?._id]);
 
   // Periodically refresh typing expiry
@@ -315,8 +358,25 @@ const ChatBox = () => {
     }).catch(() => {});
   }, [selectedChat?._id, user?._id]);
 
+  const saveDraft = (chatId, textVal) => {
+    if (!chatId) return;
+    try {
+      if (textVal && textVal.trim()) {
+        localStorage.setItem(`cosmify_draft_${chatId}`, textVal);
+      } else {
+        localStorage.removeItem(`cosmify_draft_${chatId}`);
+      }
+      window.dispatchEvent(new Event('cosmify-draft-updated'));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const handleTypingChange = (value) => {
     setNewMessage(value);
+    if (!editingMessage && selectedChat?._id) {
+      saveDraft(selectedChat._id, value);
+    }
     if (!selectedChat?._id || !user?._id || isBlocked) return;
 
     const now = Date.now();
@@ -335,6 +395,42 @@ const ChatBox = () => {
     }
   };
 
+  const resolveSlashCommandText = (rawText) => {
+    const trimmed = rawText.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower === '/flip') {
+      return `🪙 Coin Flip: *${Math.random() < 0.5 ? 'Heads' : 'Tails'}*!`;
+    }
+    if (lower === '/roll') {
+      return `🎲 Rolled a *${Math.floor(Math.random() * 6) + 1}* / 6`;
+    }
+    if (lower === '/shrug') {
+      return '¯\\_(ツ)_/¯';
+    }
+    if (lower === '/spark') {
+      return '⚡ *Cosmic Spark!* Let’s go!';
+    }
+    return trimmed;
+  };
+
+  const handleSlashSelect = (cmd) => {
+    if (cmd === '/poll') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      setIsPollModalOpen(true);
+      return;
+    }
+    if (cmd === '/spoiler') {
+      const next = '||hidden spoiler||';
+      setNewMessage(next);
+      saveDraft(selectedChat?._id, next);
+      textInputRef.current?.focus();
+      return;
+    }
+    setNewMessage(cmd);
+    textInputRef.current?.focus();
+  };
+
   const sendMessage = async (e) => {
     e.preventDefault();
     if (imagePreview) {
@@ -343,18 +439,55 @@ const ChatBox = () => {
     }
     if (!newMessage.trim() || !user?._id || !selectedChat?._id || isBlocked) return;
 
-    const text = newMessage.trim();
+    if (newMessage.trim().toLowerCase() === '/poll' && !editingMessage) {
+      setNewMessage('');
+      saveDraft(selectedChat._id, '');
+      setIsPollModalOpen(true);
+      return;
+    }
+
+    const text = editingMessage ? newMessage.trim() : resolveSlashCommandText(newMessage);
+
+    // Edit existing message flow
+    if (editingMessage) {
+      const target = editingMessage;
+      setNewMessage('');
+      setEditingMessage(null);
+      setShowEmojiPicker(false);
+      setError(null);
+      clearTyping();
+      try {
+        await updateDoc(doc(db, 'messages', target._id), {
+          text,
+          edited: true,
+          editedAt: serverTimestamp()
+        });
+        const isLatest = messages[messages.length - 1]?._id === target._id;
+        if (isLatest) {
+          await updateDoc(doc(db, 'conversations', selectedChat._id), {
+            'lastMessage.text': text
+          });
+        }
+      } catch (err) {
+        console.error('Edit message failed:', err);
+        setError('Could not edit message.');
+      }
+      return;
+    }
+
     const replyPayload = replyingTo
       ? {
           _id: replyingTo._id,
           senderName: replyingTo.senderName || otherParticipant?.username || 'User',
           text: replyingTo.text || '',
           imageUrl: replyingTo.imageUrl || null,
-          audioUrl: replyingTo.audioUrl || null
+          audioUrl: replyingTo.audioUrl || null,
+          stickerUrl: replyingTo.stickerUrl || null
         }
       : null;
 
     setNewMessage('');
+    saveDraft(selectedChat._id, '');
     setReplyingTo(null);
     setShowEmojiPicker(false);
     setError(null);
@@ -601,6 +734,171 @@ const ChatBox = () => {
     }
   };
 
+  const handleReactMessage = async (msg, emoji) => {
+    if (!msg?._id || !user?._id) return;
+    const currentUsers = msg.reactions?.[emoji] || [];
+    const nextUsers = currentUsers.includes(user._id)
+      ? currentUsers.filter((id) => id !== user._id)
+      : [...currentUsers, user._id];
+    try {
+      await updateDoc(doc(db, 'messages', msg._id), {
+        [`reactions.${emoji}`]: nextUsers
+      });
+    } catch (err) {
+      console.error('Reaction update failed:', err);
+      setError('Could not update reaction.');
+    }
+  };
+
+  const handleStarMessage = async (msg) => {
+    if (!msg?._id || !user?._id) return;
+    const currentStars = Array.isArray(msg.starredBy) ? msg.starredBy : [];
+    const nextStars = currentStars.includes(user._id)
+      ? currentStars.filter((id) => id !== user._id)
+      : [...currentStars, user._id];
+    try {
+      await updateDoc(doc(db, 'messages', msg._id), { starredBy: nextStars });
+    } catch (err) {
+      console.error('Star update failed:', err);
+      setError('Could not update star status.');
+    }
+  };
+
+  const toggleChatPreference = async (field) => {
+    if (!selectedChat?._id || !user?._id) return;
+    const current = Array.isArray(user[field]) ? user[field] : [];
+    const next = current.includes(selectedChat._id)
+      ? current.filter((id) => id !== selectedChat._id)
+      : [...current, selectedChat._id];
+    await updateSettings({ [field]: next });
+  };
+
+  const handlePinMessage = async (msg) => {
+    if (!selectedChat?._id || !msg?._id) return;
+    const isAlreadyPinned = selectedChat.pinnedMessage?._id === msg._id;
+    try {
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        pinnedMessage: isAlreadyPinned
+          ? null
+          : {
+              _id: msg._id,
+              senderName: msg.senderName || 'User',
+              text: msg.text || (msg.stickerUrl ? '✨ Sticker' : msg.imageUrl ? '📷 Photo' : msg.audioUrl ? '🎤 Voice message' : msg.poll ? `📊 ${msg.poll.question}` : 'Message')
+            }
+      });
+    } catch (err) {
+      console.error('Pin update failed:', err);
+      setError('Could not update pinned message.');
+    }
+  };
+
+  const handleForwardMessage = async (msg, targets) => {
+    if (!user?._id || !targets?.length) return;
+    try {
+      for (const chat of targets) {
+        await addDoc(collection(db, 'messages'), {
+          conversationId: chat._id,
+          senderId: user._id,
+          senderName: user.username,
+          senderAvatar: user.avatar,
+          text: msg.text || '',
+          ...(msg.imageUrl ? { imageUrl: msg.imageUrl } : {}),
+          ...(msg.stickerUrl ? { stickerUrl: msg.stickerUrl } : {}),
+          ...(msg.audioUrl ? { audioUrl: msg.audioUrl, audioDuration: msg.audioDuration || 0 } : {}),
+          forwarded: true,
+          createdAt: serverTimestamp(),
+          status: 'sent'
+        });
+
+        const otherIds = (chat.participantIds || []).filter((id) => id !== user._id);
+        const unreadPatch = {};
+        if (!chat.unreadCounts) {
+          const initial = { [user._id]: 0 };
+          otherIds.forEach((id) => { initial[id] = 1; });
+          unreadPatch.unreadCounts = initial;
+        } else {
+          otherIds.forEach((id) => { unreadPatch[`unreadCounts.${id}`] = increment(1); });
+        }
+
+        const preview =
+          msg.text ||
+          (msg.stickerUrl ? '✨ Sticker' : msg.imageUrl ? '📷 Photo' : msg.audioUrl ? '🎤 Voice message' : 'Forwarded message');
+
+        await updateDoc(doc(db, 'conversations', chat._id), {
+          lastMessage: {
+            text: preview,
+            senderId: user._id,
+            createdAt: serverTimestamp(),
+            status: 'sent'
+          },
+          updatedAt: serverTimestamp(),
+          ...unreadPatch
+        });
+      }
+    } catch (err) {
+      console.error('Forward failed:', err);
+      setError('Could not forward message.');
+    }
+  };
+
+  const handleCreatePoll = async (pollData) => {
+    if (!user?._id || !selectedChat?._id || isBlocked) return;
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: '',
+        poll: pollData,
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: {
+          text: `📊 ${pollData.question}`,
+          senderId: user._id,
+          createdAt: serverTimestamp(),
+          status: 'sent'
+        },
+        updatedAt: serverTimestamp(),
+        ...buildUnreadUpdates()
+      });
+    } catch (err) {
+      console.error('Create poll failed:', err);
+      setError('Could not create poll.');
+    }
+  };
+
+  const handleVotePoll = async (msg, optionId) => {
+    if (!msg?._id || !msg.poll || !user?._id) return;
+    const allowMultiple = Boolean(msg.poll.allowMultiple);
+    const updatedOptions = msg.poll.options.map((opt) => {
+      const votes = Array.isArray(opt.votes) ? opt.votes : [];
+      const hasVoted = votes.includes(user._id);
+      if (opt.id === optionId) {
+        return {
+          ...opt,
+          votes: hasVoted ? votes.filter((id) => id !== user._id) : [...votes, user._id]
+        };
+      }
+      if (!allowMultiple && hasVoted) {
+        return { ...opt, votes: votes.filter((id) => id !== user._id) };
+      }
+      return opt;
+    });
+
+    try {
+      await updateDoc(doc(db, 'messages', msg._id), {
+        'poll.options': updatedOptions
+      });
+    } catch (err) {
+      console.error('Vote failed:', err);
+      setError('Could not record vote.');
+    }
+  };
+
   const sendSticker = async (stickerUrl) => {
     if (!stickerUrl || !user?._id || !selectedChat?._id || isBlocked) return;
 
@@ -755,7 +1053,13 @@ const ChatBox = () => {
 
   const handleSelectTheme = async (themeId) => {
     try {
-      await updateSettings({ defaultTheme: themeId });
+      const picked = themes.find((t) => t.id === themeId);
+      await updateSettings({
+        defaultTheme: themeId,
+        ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+          ? { chatWallpaper: 'auto' }
+          : {})
+      });
       if (selectedChat?.theme) {
         await updateDoc(doc(db, 'conversations', selectedChat._id), { theme: null });
       }
@@ -788,7 +1092,9 @@ const ChatBox = () => {
   }
 
   const wallpaperClass =
-    wallpaper === 'doodle'
+    wallpaper === 'auto'
+      ? 'wallpaper-theme'
+      : wallpaper === 'doodle'
       ? 'doodle-bg'
       : wallpaper === 'dots'
       ? 'wallpaper-dots'
@@ -801,7 +1107,7 @@ const ChatBox = () => {
       : '';
 
   return (
-    <div className="h-full flex flex-col relative bg-neo-bg">
+    <div className="h-full flex flex-col relative bg-neo-bg overflow-x-hidden">
       {/* Wallpaper Pattern Overlay */}
       {wallpaperClass && <div className={wallpaperClass} />}
 
@@ -809,10 +1115,10 @@ const ChatBox = () => {
       <GroupInfoDrawer isOpen={isGroupInfoOpen} onClose={() => setIsGroupInfoOpen(false)} />
 
       {/* Header */}
-      <div className="h-[72px] md:h-[84px] px-3 md:px-6 py-2 flex items-center justify-between z-30 border-b border-neo-border bg-neo-surface/95 backdrop-blur-xl">
+      <div className="h-[68px] md:h-[84px] px-4 md:px-6 py-2 flex items-center justify-between gap-2 z-30 border-b border-neo-border bg-neo-surface/95 backdrop-blur-xl">
         <div
           onClick={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
-          className="flex items-center gap-3 md:gap-4 flex-1 min-w-0 group cursor-pointer"
+          className="flex items-center gap-2 md:gap-4 flex-1 min-w-0 group cursor-pointer"
         >
           <button
             type="button"
@@ -820,14 +1126,14 @@ const ChatBox = () => {
               e.stopPropagation();
               setSelectedChat(null);
             }}
-            className="p-2 rounded-full hover:bg-neo-text/10 text-neo-text md:hidden transition-colors flex-shrink-0"
+            className="p-1.5 rounded-full hover:bg-neo-text/10 text-neo-text md:hidden transition-colors flex-shrink-0"
             title="Return to Chats"
           >
-            <ArrowLeft size={22} />
+            <ArrowLeft size={20} />
           </button>
 
           <div className="relative flex-shrink-0">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full overflow-hidden border-2 border-neo-border relative z-10">
+            <div className="w-9 h-9 md:w-12 md:h-12 rounded-full overflow-hidden border-2 border-neo-border relative z-10">
               <img
                 src={
                   selectedChat?.isGroup
@@ -841,7 +1147,7 @@ const ChatBox = () => {
           </div>
 
           <div className="flex-1 min-w-0 flex flex-col justify-center">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {otherParticipant?.isBanned ? (
                 <div className="bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5">
                   <h4 className="font-bold text-[15px] md:text-[17px] text-red-500 tracking-tight truncate uppercase">
@@ -850,13 +1156,13 @@ const ChatBox = () => {
                   <UserX size={16} className="text-red-500 shrink-0" />
                 </div>
               ) : otherParticipant?.isPremium ? (
-                <div className="bg-white px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 shadow-sm border border-black/5">
-                  <h4 className="font-bold text-[15px] md:text-[17px] text-black tracking-tight truncate">
+                <div className="bg-white px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-sm border border-black/5 max-w-full">
+                  <h4 className="font-bold text-[14px] md:text-[17px] text-black tracking-tight truncate">
                     {selectedChat?.isGroup
                       ? selectedChat.groupName
                       : (otherParticipant?.username || (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown'))}
                   </h4>
-                  <CheckCircle2 size={16} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                  <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
                 </div>
               ) : (
                 <h4 className="font-bold text-[16px] md:text-[18px] text-neo-text tracking-tight truncate">
@@ -938,7 +1244,7 @@ const ChatBox = () => {
               setChatSearchQuery('');
               setMatchIndex(0);
             }}
-            className={`neo-btn-icon !p-1.5 md:!p-2 ${showSearch ? 'bg-neo-primary/15 text-neo-primary' : ''}`}
+            className={`hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 ${showSearch ? 'bg-neo-primary/15 text-neo-primary' : ''}`}
             title="Search Messages"
           >
             <Search size={18} className="md:w-[21px] md:h-[21px] opacity-80" />
@@ -947,7 +1253,14 @@ const ChatBox = () => {
             isGroup={!!selectedChat?.isGroup}
             onViewProfile={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
             onOpenSearch={() => setShowSearch(true)}
+            onOpenSharedMedia={() => setIsSharedMediaOpen(true)}
             onOpenTheme={() => setIsThemeSelectorOpen(true)}
+            isPinned={isChatPinned}
+            onTogglePin={() => toggleChatPreference('pinnedChats')}
+            isMuted={isChatMuted}
+            onToggleMute={() => toggleChatPreference('mutedChats')}
+            isArchived={isChatArchived}
+            onToggleArchive={() => toggleChatPreference('archivedChats')}
             onClearChat={handleClearChat}
             onBlockUser={handleBlockUser}
             onLeaveGroup={handleLeaveGroup}
@@ -1011,8 +1324,53 @@ const ChatBox = () => {
         )}
       </AnimatePresence>
 
+      {/* Pinned Message Banner */}
+      <AnimatePresence>
+        {selectedChat?.pinnedMessage && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="z-20 bg-neo-surface/95 border-b border-neo-border px-4 md:px-6 py-2 flex items-center justify-between gap-3 overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => scrollToMessageId(selectedChat.pinnedMessage._id)}
+              className="flex items-center gap-2.5 flex-1 min-w-0 text-left hover:opacity-85 transition-opacity"
+            >
+              <Pin size={14} className="text-neo-primary flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider text-neo-primary truncate">
+                  Pinned · {selectedChat.pinnedMessage.senderName}
+                </p>
+                <p className="text-xs text-neo-text-dim truncate">
+                  {selectedChat.pinnedMessage.text}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => updateDoc(doc(db, 'conversations', selectedChat._id), { pinnedMessage: null }).catch(() => {})}
+              className="p-1 rounded-full text-neo-text-dim hover:text-neo-text"
+              title="Unpin message"
+            >
+              <X size={14} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Message Feed */}
-      <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 md:px-8 py-4 md:py-6 z-10 no-scrollbar relative">
+      <div
+        ref={feedRef}
+        onScroll={() => {
+          const el = feedRef.current;
+          if (!el) return;
+          const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          setShowScrollBottom(distFromBottom > 240);
+        }}
+        className="flex-1 overflow-x-hidden overflow-y-auto px-4 md:px-8 py-4 md:py-6 z-10 no-scrollbar relative"
+      >
         {loading && messages.length === 0 && (
           <div className="flex justify-center py-20">
             <div className="w-10 h-10 border-4 border-neo-primary border-t-transparent rounded-full animate-spin" />
@@ -1068,12 +1426,25 @@ const ChatBox = () => {
                     message={m}
                     isOwn={m.senderId === user._id}
                     isGroup={!!selectedChat?.isGroup}
+                    isPinned={selectedChat?.pinnedMessage?._id === m._id}
                     searchQuery={chatSearchQuery}
                     isHighlightedMatch={isCurrentSearchMatch}
                     onReply={(msg) => {
+                      setEditingMessage(null);
                       setReplyingTo(msg);
                       textInputRef.current?.focus();
                     }}
+                    onEdit={(msg) => {
+                      setReplyingTo(null);
+                      setEditingMessage(msg);
+                      setNewMessage(msg.text || '');
+                      textInputRef.current?.focus();
+                    }}
+                    onPin={handlePinMessage}
+                    onStar={handleStarMessage}
+                    onForward={(msg) => setForwardTarget(msg)}
+                    onReact={handleReactMessage}
+                    onVotePoll={handleVotePoll}
                     onDelete={handleDeleteMessage}
                     onScrollToMessage={scrollToMessageId}
                   />
@@ -1085,8 +1456,58 @@ const ChatBox = () => {
         <div ref={scrollRef} className="h-6 md:h-4" />
       </div>
 
+      {/* Scroll to Bottom Floating Button */}
+      <AnimatePresence>
+        {showScrollBottom && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, scale: 0.8, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.8, y: 10 }}
+            onClick={() => scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })}
+            className="absolute bottom-24 right-5 md:right-8 z-30 w-10 h-10 rounded-full bg-neo-surface border border-neo-border shadow-xl flex items-center justify-center text-neo-primary hover:scale-105 active:scale-95 transition-transform"
+            title="Jump to latest"
+          >
+            <ChevronDown size={20} />
+          </motion.button>
+        )}
+      </AnimatePresence>
+
       {/* Input Area */}
-      <div className="px-3 pb-3 pt-2 md:px-8 md:pb-6 z-20">
+      <div className="px-4 pb-3 pt-2 md:px-8 md:pb-6 z-20">
+        {/* Edit Message Preview Strip */}
+        <AnimatePresence>
+          {editingMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              className="w-full mb-2.5 flex items-center justify-between gap-3 bg-neo-surface border border-neo-border border-l-4 border-l-neo-cyan rounded-2xl px-4 py-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Pencil size={15} className="text-neo-cyan flex-shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-neo-cyan truncate">
+                    Editing Message
+                  </p>
+                  <p className="text-xs text-neo-text-dim truncate">
+                    {editingMessage.text}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMessage(null);
+                  setNewMessage('');
+                }}
+                className="p-1 rounded-full hover:bg-neo-text/10 text-neo-text-dim"
+              >
+                <X size={15} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {/* Reply Preview Strip */}
         <AnimatePresence>
           {replyingTo && (
@@ -1196,6 +1617,40 @@ const ChatBox = () => {
           </div>
         ) : (
           <form onSubmit={sendMessage} className="w-full relative group">
+            {/* Slash Command Palette */}
+            <AnimatePresence>
+              {newMessage.startsWith('/') && !editingMessage && !isBlocked && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  className="absolute bottom-full left-0 mb-2.5 w-72 bg-neo-surface border border-neo-border rounded-2xl shadow-2xl overflow-hidden z-40"
+                >
+                  <div className="px-3.5 py-2 border-b border-neo-border bg-neo-bg/60 flex items-center gap-1.5">
+                    <Sparkles size={12} className="text-neo-primary" />
+                    <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                      Quick Slash Commands
+                    </span>
+                  </div>
+                  <div className="p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                    {SLASH_COMMANDS.filter((c) =>
+                      c.cmd.startsWith(newMessage.trim().toLowerCase().split(' ')[0])
+                    ).map((item) => (
+                      <button
+                        key={item.cmd}
+                        type="button"
+                        onClick={() => handleSlashSelect(item.cmd)}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-neo-primary/10 text-left flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <span className="text-xs font-mono font-bold text-neo-primary">{item.cmd}</span>
+                        <span className="text-[11px] text-neo-text-dim truncate">{item.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             <EmojiPicker
               isOpen={showEmojiPicker}
               mode={pickerMode}
@@ -1254,6 +1709,30 @@ const ChatBox = () => {
                 >
                   <Paperclip className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </button>
+                <button
+                  type="button"
+                  disabled={isBlocked}
+                  onClick={() => setIsPollModalOpen(true)}
+                  className={`neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  title="Create Poll"
+                >
+                  <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isBlocked}
+                  onClick={() => {
+                    const wrapped = newMessage.trim()
+                      ? `||${newMessage.trim()}||`
+                      : '||spoiler||';
+                    handleTypingChange(wrapped);
+                    textInputRef.current?.focus();
+                  }}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  title="Wrap as Spoiler (||text||)"
+                >
+                  <EyeOff className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                </button>
               </div>
 
               <input
@@ -1264,8 +1743,8 @@ const ChatBox = () => {
                 onPaste={handlePaste}
                 onBlur={clearTyping}
                 disabled={isBlocked}
-                placeholder={isBlocked ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Type a message..."}
-                className={`flex-1 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isBlocked ? 'opacity-30' : ''}`}
+                placeholder={isBlocked ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
+                className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isBlocked ? 'opacity-30' : ''}`}
               />
 
               {(newMessage.trim() || imagePreview) && !isBlocked ? (
@@ -1309,6 +1788,29 @@ const ChatBox = () => {
         onClose={() => setIsThemeSelectorOpen(false)}
         currentTheme={chatTheme}
         onSelectTheme={handleSelectTheme}
+      />
+
+      {/* Poll Modal */}
+      <PollModal
+        isOpen={isPollModalOpen}
+        onClose={() => setIsPollModalOpen(false)}
+        onCreatePoll={handleCreatePoll}
+      />
+
+      {/* Forward Modal */}
+      <ForwardModal
+        message={forwardTarget}
+        onClose={() => setForwardTarget(null)}
+        onForward={handleForwardMessage}
+      />
+
+      {/* Shared Media, Links & Starred Modal */}
+      <SharedMediaModal
+        isOpen={isSharedMediaOpen}
+        onClose={() => setIsSharedMediaOpen(false)}
+        messages={messages}
+        currentUserId={user?._id}
+        onJumpToMessage={scrollToMessageId}
       />
 
       {/* Same Wi-Fi / Hotspot Notice Before Calling */}

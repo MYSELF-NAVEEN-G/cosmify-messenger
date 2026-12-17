@@ -33,7 +33,7 @@ import { db } from '../firebase';
 import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
-import { themes, wallpapers, nameColors } from '../utils/themes';
+import { themes, wallpapers, nameColors, soundStyles, playNotificationChime } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
 
 const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement }) => (
@@ -270,7 +270,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
     return item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
   });
 
-  const activeWallpaper = user?.chatWallpaper || 'doodle';
+  const activeWallpaper = user?.chatWallpaper || 'auto';
 
   return (
     <motion.div
@@ -731,6 +731,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
 
               {/* 1. Live Preview Area */}
               <div className="p-6 flex flex-col gap-3 border-b border-neo-border relative overflow-hidden bg-neo-bg">
+                {activeWallpaper === 'auto' && <div className="wallpaper-theme" />}
                 {activeWallpaper === 'doodle' && <div className="doodle-bg" />}
                 {activeWallpaper === 'dots' && <div className="wallpaper-dots" />}
                 {activeWallpaper === 'grid' && <div className="wallpaper-grid" />}
@@ -782,7 +783,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     <ImageIcon size={20} className="text-neo-text-dim group-hover:text-neo-primary transition-colors" />
                     <span className="text-[15px] text-neo-text font-medium flex-1 text-left">Change Chat Wallpaper</span>
                     <span className="text-xs text-neo-primary font-bold uppercase tracking-wider">
-                      {wallpapers.find(w => w.id === activeWallpaper)?.name || 'Cosmic Cubes'}
+                      {wallpapers.find(w => w.id === activeWallpaper)?.name || 'Theme Artwork'}
                     </span>
                   </button>
 
@@ -858,6 +859,32 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       {user?.notificationSound === false ? 'Off' : 'On'}
                     </span>
                   </button>
+
+                  {user?.notificationSound !== false && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      {soundStyles.map((s) => {
+                        const isChosen = (user?.notificationSoundStyle || 'classic') === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ notificationSoundStyle: s.id });
+                              playNotificationChime(s.id);
+                            }}
+                            className={`p-2.5 rounded-2xl border text-left transition-all ${
+                              isChosen
+                                ? 'border-neo-primary bg-neo-primary/10'
+                                : 'border-neo-border bg-neo-surface hover:border-neo-primary/40'
+                            }`}
+                          >
+                            <p className="text-[11px] font-bold text-neo-text truncate">{s.name}</p>
+                            <p className="text-[9px] text-neo-text-dim truncate">{s.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="h-px bg-neo-border" />
@@ -879,18 +906,31 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       <button
                         key={theme.id}
                         type="button"
-                        onClick={() => updateSettings({ defaultTheme: theme.id })}
+                        onClick={() =>
+                          updateSettings({
+                            defaultTheme: theme.id,
+                            ...(theme.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+                              ? { chatWallpaper: 'auto' }
+                              : {})
+                          })
+                        }
                         className={`relative flex-shrink-0 w-24 aspect-[2/3] rounded-2xl overflow-hidden border-2 transition-all snap-start ${
                           (user?.defaultTheme || 'default') === theme.id ? 'border-neo-primary scale-105' : 'border-neo-border'
                         }`}
                       >
                         <div className="absolute inset-0" style={{ background: theme.preview }} />
                         <div className="absolute top-4 left-2 right-2 flex flex-col gap-1.5 pointer-events-none">
-                          <div className="h-2 w-8 bg-white/25 rounded-full" />
-                          <div className="h-2 w-12 bg-neo-primary/60 rounded-full self-end" />
+                          <div
+                            className="h-3 w-10 rounded-full opacity-90"
+                            style={{ background: theme.msgOther }}
+                          />
+                          <div
+                            className="h-3 w-12 rounded-full self-end"
+                            style={{ background: theme.msgOwn, borderLeft: `2px solid ${theme.primary}` }}
+                          />
                         </div>
                         <div className="absolute inset-x-0 bottom-1.5 text-center px-1">
-                          <span className={`text-[9px] font-bold uppercase tracking-tight ${theme.type === 'light' ? 'text-black' : 'text-white'}`}>
+                          <span className={`text-[9px] font-black uppercase tracking-tight leading-tight block truncate ${theme.type === 'light' ? 'text-slate-900' : 'text-white'}`}>
                             {theme.name}
                           </span>
                         </div>
@@ -1072,7 +1112,13 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
         onClose={() => setIsThemeModalOpen(false)}
         currentTheme={user?.defaultTheme || 'default'}
         onSelectTheme={(id) => {
-          updateSettings({ defaultTheme: id });
+          const picked = themes.find((t) => t.id === id);
+          updateSettings({
+            defaultTheme: id,
+            ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+              ? { chatWallpaper: 'auto' }
+              : {})
+          });
           setIsThemeModalOpen(false);
         }}
       />

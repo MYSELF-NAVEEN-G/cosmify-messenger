@@ -32,7 +32,7 @@ const App = () => {
   if (loading) return <SplashScreen />;
 
   return (
-    <div className="h-screen w-screen bg-neo-bg text-neo-text overflow-hidden relative selection:bg-neo-primary/30">
+    <div className="h-[100dvh] w-full bg-neo-bg text-neo-text overflow-hidden relative selection:bg-neo-primary/30">
       <div className="absolute inset-0 z-0 pointer-events-none bg-neo-bg" />
 
       <div className="relative z-10 h-full w-full">

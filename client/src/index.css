@@ -126,13 +126,141 @@
   --color-neo-purple: #9d50bb;
 }
 
+.theme-pokemon {
+  --color-neo-bg: #0a1026;
+  --color-neo-surface: #111938;
+  --color-neo-border: rgba(255, 203, 5, 0.2);
+  --color-neo-text: #f8fafc;
+  --color-neo-text-dim: #93a7d1;
+  --color-neo-primary: #ffcb05;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #ef4444;
+  --color-neo-msg-own: #1e3a8a;
+  --color-neo-msg-other: #172144;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #facc15;
+}
+
+.theme-ben10 {
+  --color-neo-bg: #050e08;
+  --color-neo-surface: #0a1910;
+  --color-neo-border: rgba(57, 255, 20, 0.2);
+  --color-neo-text: #ecfdf5;
+  --color-neo-text-dim: #74b887;
+  --color-neo-primary: #39ff14;
+  --color-neo-secondary: #00e676;
+  --color-neo-accent: #a3e635;
+  --color-neo-msg-own: #0b4619;
+  --color-neo-msg-other: #0e1f14;
+  --color-neo-cyan: #39ff14;
+  --color-neo-purple: #00e676;
+}
+
+.theme-dragon-booster {
+  --color-neo-bg: #0e0b10;
+  --color-neo-surface: #19131c;
+  --color-neo-border: rgba(245, 158, 11, 0.22);
+  --color-neo-text: #fffbeb;
+  --color-neo-text-dim: #bfa58a;
+  --color-neo-primary: #f59e0b;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #ff4500;
+  --color-neo-msg-own: #7c2d12;
+  --color-neo-msg-other: #221926;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #ff4500;
+}
+
+.theme-doraemon {
+  --color-neo-bg: #e0f2fe;
+  --color-neo-surface: #ffffff;
+  --color-neo-border: rgba(2, 132, 199, 0.18);
+  --color-neo-text: #0c2d48;
+  --color-neo-text-dim: #4b7399;
+  --color-neo-primary: #0095d9;
+  --color-neo-secondary: #e11d48;
+  --color-neo-accent: #f59e0b;
+  --color-neo-msg-own: #bae6fd;
+  --color-neo-msg-other: #ffffff;
+  --color-neo-cyan: #0284c7;
+  --color-neo-purple: #e11d48;
+}
+
+.theme-shinchan {
+  --color-neo-bg: #fef9e7;
+  --color-neo-surface: #ffffff;
+  --color-neo-border: rgba(220, 38, 38, 0.18);
+  --color-neo-text: #291d18;
+  --color-neo-text-dim: #7c5c50;
+  --color-neo-primary: #dc2626;
+  --color-neo-secondary: #10b981;
+  --color-neo-accent: #eab308;
+  --color-neo-msg-own: #fde68a;
+  --color-neo-msg-other: #ffffff;
+  --color-neo-cyan: #0ea5e9;
+  --color-neo-purple: #10b981;
+}
+
+.theme-naruto {
+  --color-neo-bg: #140b06;
+  --color-neo-surface: #21130b;
+  --color-neo-border: rgba(255, 107, 0, 0.22);
+  --color-neo-text: #fff7ed;
+  --color-neo-text-dim: #c49878;
+  --color-neo-primary: #ff6b00;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #facc15;
+  --color-neo-msg-own: #7c2d12;
+  --color-neo-msg-other: #28170e;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #ff6b00;
+}
+
+.theme-dbz {
+  --color-neo-bg: #0b091a;
+  --color-neo-surface: #151230;
+  --color-neo-border: rgba(250, 204, 21, 0.22);
+  --color-neo-text: #fefce8;
+  --color-neo-text-dim: #a5a3d1;
+  --color-neo-primary: #facc15;
+  --color-neo-secondary: #22d3ee;
+  --color-neo-accent: #f97316;
+  --color-neo-msg-own: #854d0e;
+  --color-neo-msg-other: #1e1a42;
+  --color-neo-cyan: #22d3ee;
+  --color-neo-purple: #f97316;
+}
+
+.theme-spiderman {
+  --color-neo-bg: #0a0812;
+  --color-neo-surface: #151125;
+  --color-neo-border: rgba(255, 30, 66, 0.22);
+  --color-neo-text: #f8fafc;
+  --color-neo-text-dim: #a49fc4;
+  --color-neo-primary: #ff1e42;
+  --color-neo-secondary: #00e5ff;
+  --color-neo-accent: #ff1e42;
+  --color-neo-msg-own: #7f1d1d;
+  --color-neo-msg-other: #1b1630;
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #ff1e42;
+}
+
 @layer base {
-  body {
-    @apply bg-neo-bg text-neo-text font-sans overflow-hidden selection:bg-neo-primary/30;
+  html,
+  body,
+  #root {
     margin: 0;
     padding: 0;
     height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    @apply bg-neo-bg text-neo-text font-sans selection:bg-neo-primary/30;
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.3s ease, color 0.3s ease;
   }
@@ -233,4 +361,86 @@
   background:
     radial-gradient(ellipse at top right, rgba(255, 77, 141, 0.16), transparent 55%),
     radial-gradient(ellipse at bottom left, rgba(245, 158, 11, 0.14), transparent 55%);
+}
+
+/* Signature Character & Theme Artworks */
+.wallpaper-theme {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.1;
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%238696a0' stroke-width='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-pokemon .wallpaper-theme,
+.theme-pokemon .theme-aura-layer {
+  opacity: 0.18;
+  background-color: transparent;
+  background-image:
+    radial-gradient(ellipse at top right, rgba(255, 203, 5, 0.35), transparent 55%),
+    radial-gradient(ellipse at bottom left, rgba(239, 68, 68, 0.28), transparent 55%),
+    url("data:image/svg+xml,%3Csvg width='88' height='88' viewBox='0 0 88 88' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffcb05' stroke-width='1.5'%3E%3Ccircle cx='28' cy='28' r='14'/%3E%3Cpath d='M14 28h9a5 5 0 0 0 10 0h9'/%3E%3Ccircle cx='28' cy='28' r='3' fill='%23ef4444'/%3E%3Cpath d='M68 50l-6 10h6l-4 10 10-12h-6z' stroke='%2338bdf8'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-ben10 .wallpaper-theme,
+.theme-ben10 .theme-aura-layer {
+  opacity: 0.2;
+  background-image:
+    radial-gradient(ellipse at center, rgba(57, 255, 20, 0.22), transparent 60%),
+    url("data:image/svg+xml,%3Csvg width='84' height='84' viewBox='0 0 84 84' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2339ff14' stroke-width='1.4'%3E%3Cpolygon points='42,10 66,24 66,52 42,66 18,52 18,24' stroke-opacity='0.55'/%3E%3Cpath d='M28 24l14 14 14-14M28 52l14-14 14 52' stroke-opacity='0.9'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-dragon-booster .wallpaper-theme,
+.theme-dragon-booster .theme-aura-layer {
+  opacity: 0.19;
+  background-image:
+    radial-gradient(ellipse at top left, rgba(255, 69, 0, 0.35), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(245, 158, 11, 0.35), transparent 55%),
+    url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23f59e0b' stroke-width='1.4'%3E%3Cpath d='M40 8l14 24-14 14-14-14z'/%3E%3Cpath d='M10 64l30-16 30 16' stroke='%23ff4500'/%3E%3Ccircle cx='40' cy='30' r='3' fill='%2338bdf8' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-doraemon .wallpaper-theme,
+.theme-doraemon .theme-aura-layer {
+  opacity: 0.24;
+  background-image:
+    radial-gradient(ellipse at top right, rgba(0, 149, 217, 0.22), transparent 55%),
+    radial-gradient(ellipse at bottom left, rgba(250, 204, 21, 0.22), transparent 55%),
+    url("data:image/svg+xml,%3Csvg width='88' height='88' viewBox='0 0 88 88' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%230095d9' stroke-width='1.5'%3E%3Cpath d='M16 32a16 16 0 0 0 32 0z'/%3E%3Ccircle cx='66' cy='58' r='10' stroke='%23f59e0b'/%3E%3Cline x1='56' y1='58' x2='76' y2='58' stroke='%23f59e0b'/%3E%3Ccircle cx='66' cy='62' r='2' fill='%23e11d48' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-shinchan .wallpaper-theme,
+.theme-shinchan .theme-aura-layer {
+  opacity: 0.22;
+  background-image:
+    radial-gradient(ellipse at top left, rgba(220, 38, 38, 0.16), transparent 52%),
+    radial-gradient(ellipse at bottom right, rgba(16, 185, 129, 0.18), transparent 52%),
+    url("data:image/svg+xml,%3Csvg width='88' height='88' viewBox='0 0 88 88' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke-width='1.6'%3E%3Cpolygon points='28,14 32,23 42,24 35,31 37,41 28,36 19,41 21,31 14,24 24,23' stroke='%23eab308'/%3E%3Cpath d='M58 58c4-6 10-6 14 0s10 6 14 0' stroke='%2310b981'/%3E%3Ccircle cx='66' cy='24' r='6' stroke='%23dc2626'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-naruto .wallpaper-theme,
+.theme-naruto .theme-aura-layer {
+  opacity: 0.18;
+  background-image:
+    radial-gradient(ellipse at top right, rgba(255, 107, 0, 0.35), transparent 55%),
+    radial-gradient(ellipse at bottom left, rgba(56, 189, 248, 0.22), transparent 55%),
+    url("data:image/svg+xml,%3Csvg width='84' height='84' viewBox='0 0 84 84' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ff6b00' stroke-width='1.5'%3E%3Cpath d='M42 28a10 10 0 1 1-10 10c0-8 8-14 16-14s14 6 14 14-6 16-18 16'/%3E%3Cpath d='M18 66l8-8m0 8l-8-8' stroke='%23facc15'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-dbz .wallpaper-theme,
+.theme-dbz .theme-aura-layer {
+  opacity: 0.19;
+  background-image:
+    radial-gradient(ellipse at top, rgba(250, 204, 21, 0.32), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(34, 211, 238, 0.28), transparent 55%),
+    url("data:image/svg+xml,%3Csvg width='84' height='84' viewBox='0 0 84 84' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23facc15' stroke-width='1.4'%3E%3Ccircle cx='30' cy='30' r='13'/%3E%3Ccircle cx='26' cy='27' r='1.8' fill='%23f97316' stroke='none'/%3E%3Ccircle cx='34' cy='27' r='1.8' fill='%23f97316' stroke='none'/%3E%3Ccircle cx='26' cy='34' r='1.8' fill='%23f97316' stroke='none'/%3E%3Ccircle cx='34' cy='34' r='1.8' fill='%23f97316' stroke='none'/%3E%3Cpath d='M58 58l14-14m0 14l-14-14' stroke='%2322d3ee' stroke-opacity='0.6'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.theme-spiderman .wallpaper-theme,
+.theme-spiderman .theme-aura-layer {
+  opacity: 0.2;
+  background-image:
+    radial-gradient(ellipse at top left, rgba(255, 30, 66, 0.35), transparent 52%),
+    radial-gradient(ellipse at bottom right, rgba(0, 229, 255, 0.28), transparent 52%),
+    url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ff1e42' stroke-width='1.1'%3E%3Cpath d='M0 0l80 80M80 0L0 80M40 0v80M0 40h80' stroke-opacity='0.5'/%3E%3Cpolygon points='40,22 52,28 58,40 52,52 40,58 28,52 22,40 28,28' stroke='%2300e5ff' stroke-opacity='0.75'/%3E%3C/g%3E%3C/svg%3E");
 }
