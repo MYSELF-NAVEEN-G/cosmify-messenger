@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import ChatList from '../components/ChatList';
 import ChatBox from '../components/ChatBox';
 import SettingsDrawer from '../components/SettingsDrawer';
@@ -15,13 +15,6 @@ const ChatPage = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showQuickThemes, setShowQuickThemes] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   return (
     <div className="h-full w-full flex relative overflow-hidden bg-neo-bg md:p-3 md:gap-3 transition-colors duration-500">
@@ -29,71 +22,63 @@ const ChatPage = () => {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(0,229,255,0.09),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.1),transparent_50%)]" />
 
       {/* Sidebar Panel */}
-      <AnimatePresence mode="wait">
-        {(!selectedChat || !isMobile) && (
-          <motion.aside
-            initial={{ x: -100, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: -100, opacity: 0 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className={`flex-none w-full md:w-[340px] lg:w-[390px] h-full bg-neo-surface/90 backdrop-blur-xl z-20 flex flex-col border-r md:border border-neo-border md:rounded-[28px] md:shadow-2xl overflow-hidden relative ${selectedChat && isMobile ? 'hidden' : 'flex'}`}
-          >
-            {/* Sidebar Header */}
-            <div className="h-[72px] md:h-[78px] px-5 md:px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface/60">
-              <div className="flex items-center gap-3 group">
-                <div className="w-10 h-10 rounded-2xl bg-neo-primary/10 border border-neo-primary/30 flex items-center justify-center p-1.5">
-                  <Logo className="w-full h-full text-neo-primary" />
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-lg font-black text-neo-text tracking-widest uppercase italic truncate leading-none">Cosmify</span>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-neo-primary mt-0.5">Cosmic Space</span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  className="neo-btn-icon"
-                  title="Browse Themes"
-                  onClick={() => setShowQuickThemes(true)}
-                >
-                  <Palette size={19} />
-                </button>
-                <button
-                  type="button"
-                  className="neo-btn-icon"
-                  title="New Group"
-                  onClick={() => setShowCreateGroup(true)}
-                >
-                  <UserPlus size={19} />
-                </button>
-                <button
-                  type="button"
-                  className="neo-btn-icon"
-                  title="Settings"
-                  onClick={() => setShowSettings(true)}
-                >
-                  <Settings size={19} />
-                </button>
-              </div>
+      <aside
+        className={`${selectedChat ? 'hidden md:flex' : 'flex'} flex-none w-full md:w-[330px] lg:w-[380px] h-full bg-neo-surface/95 backdrop-blur-xl z-20 flex-col md:border border-neo-border md:rounded-[24px] md:shadow-2xl overflow-hidden relative`}
+      >
+        {/* Sidebar Header */}
+        <div className="h-[68px] md:h-[76px] px-4 md:px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface/60 flex-shrink-0">
+          <div className="flex items-center gap-3 group min-w-0">
+            <div className="w-9 h-9 md:w-10 md:h-10 rounded-2xl bg-neo-primary/10 border border-neo-primary/30 flex items-center justify-center p-1.5 flex-shrink-0">
+              <Logo className="w-full h-full text-neo-primary" />
             </div>
-
-            {/* Settings & Profile Drawer Overlay */}
-            <SettingsDrawer isOpen={showSettings} onClose={() => setShowSettings(false)} />
-
-            {/* Create Group Drawer Overlay */}
-            <CreateGroupDrawer isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
-
-            {/* Chat List Search & Items */}
-            <div className="flex-1 overflow-hidden flex flex-col">
-              <ChatList />
+            <div className="flex flex-col min-w-0">
+              <span className="text-lg font-black text-neo-text tracking-widest uppercase italic truncate leading-none">Cosmify</span>
+              <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-neo-primary mt-0.5">Cosmic Space</span>
             </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
+          </div>
+
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <button
+              type="button"
+              className="neo-btn-icon"
+              title="Browse Themes"
+              onClick={() => setShowQuickThemes(true)}
+            >
+              <Palette size={19} />
+            </button>
+            <button
+              type="button"
+              className="neo-btn-icon"
+              title="New Group"
+              onClick={() => setShowCreateGroup(true)}
+            >
+              <UserPlus size={19} />
+            </button>
+            <button
+              type="button"
+              className="neo-btn-icon"
+              title="Settings"
+              onClick={() => setShowSettings(true)}
+            >
+              <Settings size={19} />
+            </button>
+          </div>
+        </div>
+
+        {/* Settings & Profile Drawer Overlay */}
+        <SettingsDrawer isOpen={showSettings} onClose={() => setShowSettings(false)} />
+
+        {/* Create Group Drawer Overlay */}
+        <CreateGroupDrawer isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
+
+        {/* Chat List Search & Items */}
+        <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+          <ChatList />
+        </div>
+      </aside>
 
       {/* Main Chat Hub Panel */}
-      <main className={`flex-1 w-full min-w-0 h-full relative z-10 flex flex-col overflow-hidden md:rounded-[28px] md:border md:border-neo-border md:shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
+      <main className={`${!selectedChat ? 'hidden md:flex' : 'flex'} flex-1 w-full min-w-0 h-full relative z-10 flex-col overflow-hidden bg-neo-bg md:rounded-[24px] md:border md:border-neo-border md:shadow-2xl`}>
         <ChatBox />
       </main>
 

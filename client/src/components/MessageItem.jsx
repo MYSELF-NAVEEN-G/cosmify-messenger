@@ -332,7 +332,7 @@ const MessageItem = ({
           </div>
         )}
 
-        <div className={`flex items-end gap-2 max-w-[88%] md:max-w-2xl ${isOwn ? 'ml-auto flex-row-reverse' : ''}`}>
+        <div className={`flex items-end gap-2 max-w-[88%] md:max-w-2xl min-w-0 ${isOwn ? 'ml-auto flex-row-reverse' : ''}`}>
           {!isOwn && (
             <img
               src={
@@ -563,11 +563,11 @@ const MessageItem = ({
               </button>
             )}
 
-            {/* Interactive Mini-Game Card (Tic-Tac-Toe / RPS) */}
+            {/* Interactive Mini-Game Card */}
             {message.game && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="min-w-[235px] sm:min-w-[265px] space-y-3 py-0.5"
+                className="w-full max-w-[290px] sm:min-w-[260px] space-y-3 py-0.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
@@ -915,7 +915,7 @@ const MessageItem = ({
 
             {/* Interactive Poll Card */}
             {message.poll && (
-              <div className="min-w-[230px] sm:min-w-[270px] space-y-3 py-0.5">
+              <div className="w-full max-w-[290px] sm:min-w-[265px] space-y-3 py-0.5">
                 <div className="flex items-start gap-2">
                   <BarChart2 size={16} className="text-neo-primary flex-shrink-0 mt-0.5" />
                   <div>
@@ -993,7 +993,7 @@ const MessageItem = ({
 
             {/* Voice / Audio Message */}
             {message.audioUrl && (
-              <div className="flex items-center gap-3 min-w-[210px] sm:min-w-[240px] py-1">
+              <div className="flex items-center gap-3 w-full max-w-[270px] sm:min-w-[240px] py-1">
                 <audio ref={audioRef} src={message.audioUrl} preload="metadata" />
                 <button
                   type="button"

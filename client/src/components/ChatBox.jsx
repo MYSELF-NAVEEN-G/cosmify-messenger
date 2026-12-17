@@ -1799,15 +1799,15 @@ const ChatBox = () => {
   }
 
   return (
-    <div className="h-full flex flex-col relative bg-neo-bg overflow-x-hidden">
+    <div className="w-full max-w-full min-w-0 h-full flex flex-col relative bg-neo-bg overflow-hidden">
       {/* Wallpaper Pattern Overlay */}
       {wallpaperClass && <div className={wallpaperClass} />}
 
       {/* Group Info Drawer */}
       <GroupInfoDrawer isOpen={isGroupInfoOpen} onClose={() => setIsGroupInfoOpen(false)} />
 
-      {/* Floating Cosmic Glass Header */}
-      <div className="m-2 md:m-3 mb-0 h-[62px] md:h-[74px] px-3.5 md:px-5 py-2 flex items-center justify-between gap-2 z-30 rounded-2xl border border-neo-border bg-neo-surface/85 backdrop-blur-xl shadow-lg">
+      {/* Cosmic Glass Header */}
+      <div className="w-full h-[64px] md:h-[76px] px-3 md:px-6 flex items-center justify-between gap-2 z-30 border-b border-neo-border bg-neo-surface/90 backdrop-blur-xl flex-shrink-0">
         <div
           onClick={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
           className="flex items-center gap-2 md:gap-4 flex-1 min-w-0 group cursor-pointer"
@@ -2082,7 +2082,7 @@ const ChatBox = () => {
           const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
           setShowScrollBottom(distFromBottom > 240);
         }}
-        className="flex-1 overflow-x-hidden overflow-y-auto px-4 md:px-8 py-4 md:py-6 z-10 no-scrollbar relative"
+        className="w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-7 py-4 md:py-5 z-10 no-scrollbar relative"
       >
         {loading && messages.length === 0 && (
           <div className="flex justify-center py-20">
@@ -2190,7 +2190,7 @@ const ChatBox = () => {
       </AnimatePresence>
 
       {/* Input Area */}
-      <div className="px-4 pb-3 pt-2 md:px-8 md:pb-6 z-20">
+      <div className="w-full min-w-0 px-3 pb-3 pt-2 md:px-6 md:pb-5 z-20 flex-shrink-0">
         {/* Edit Message Preview Strip */}
         <AnimatePresence>
           {editingMessage && (
