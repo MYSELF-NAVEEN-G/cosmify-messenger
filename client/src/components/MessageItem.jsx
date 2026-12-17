@@ -15,7 +15,11 @@ import {
   Pin,
   Forward,
   BarChart2,
-  Star
+  Star,
+  Ghost,
+  Gamepad2,
+  Sparkles,
+  RotateCcw
 } from 'lucide-react';
 
 const QUICK_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢'];
@@ -144,6 +148,9 @@ const MessageItem = ({
   onForward,
   onReact,
   onVotePoll,
+  onGameMove,
+  onGhostExpire,
+  onTriggerEffect,
   onDelete,
   onScrollToMessage
 }) => {
@@ -206,6 +213,34 @@ const MessageItem = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [audioDuration, setAudioDuration] = useState(message.audioDuration || 0);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+
+  // Ghost secret message state
+  const [ghostRevealed, setGhostRevealed] = useState(false);
+  const [ghostCountdown, setGhostCountdown] = useState(null);
+
+  useEffect(() => {
+    if (!ghostRevealed || !message.ghostSeconds || message.ghostVanished) return;
+    setGhostCountdown(message.ghostSeconds);
+    const interval = setInterval(() => {
+      setGhostCountdown((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          clearInterval(interval);
+          onGhostExpire?.(message);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [ghostRevealed, message, onGhostExpire]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -239,12 +274,20 @@ const MessageItem = ({
   const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio) return;
+    audio.playbackRate = playbackSpeed;
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
     } else {
       audio.play().then(() => setIsPlaying(true)).catch(console.error);
     }
+  };
+
+  const cycleSpeed = (e) => {
+    e.stopPropagation();
+    const speeds = [1, 1.5, 2];
+    const next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.length];
+    setPlaybackSpeed(next);
   };
 
   const handleCopy = () => {
@@ -260,7 +303,7 @@ const MessageItem = ({
     : '';
 
   const senderNameColor = user?.nameColor || 'var(--color-neo-secondary)';
-  const isStickerOnly = Boolean(message.stickerUrl && !message.text && !message.imageUrl && !message.audioUrl && !message.poll);
+  const isStickerOnly = Boolean(message.stickerUrl && !message.text && !message.imageUrl && !message.audioUrl && !message.poll && !message.game);
 
   const reactionEntries = Object.entries(message.reactions || {}).filter(
     ([, users]) => Array.isArray(users) && users.length > 0
@@ -289,7 +332,19 @@ const MessageItem = ({
           </div>
         )}
 
-        <div className={`flex flex-col max-w-[82%] md:max-w-2xl ${isOwn ? 'items-end ml-auto' : 'items-start'}`}>
+        <div className={`flex items-end gap-2 max-w-[88%] md:max-w-2xl ${isOwn ? 'ml-auto flex-row-reverse' : ''}`}>
+          {!isOwn && (
+            <img
+              src={
+                message.senderAvatar ||
+                `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.senderName || 'user'}`
+              }
+              alt=""
+              className="w-7 h-7 rounded-full object-cover border border-neo-border flex-shrink-0 mb-1 hidden sm:block"
+            />
+          )}
+
+          <div className={`flex flex-col flex-1 min-w-0 ${isOwn ? 'items-end' : 'items-start'}`}>
           <div
             ref={bubbleRef}
             onClick={(e) => {
@@ -375,7 +430,7 @@ const MessageItem = ({
                     </button>
                   )}
 
-                  {onForward && !message.poll && (
+                  {onForward && !message.poll && !message.game && !message.ghostSeconds && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -424,7 +479,7 @@ const MessageItem = ({
                     </button>
                   )}
 
-                  {isOwn && message.text && onEdit && (
+                  {isOwn && message.text && !message.ghostSeconds && !message.ghostVanished && onEdit && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -506,6 +561,356 @@ const MessageItem = ({
                   {message.replyTo.text || (message.replyTo.stickerUrl ? '✨ Sticker' : message.replyTo.imageUrl ? '📷 Photo' : message.replyTo.audioUrl ? '🎤 Voice message' : 'Message')}
                 </p>
               </button>
+            )}
+
+            {/* Interactive Mini-Game Card (Tic-Tac-Toe / RPS) */}
+            {message.game && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="min-w-[235px] sm:min-w-[265px] space-y-3 py-0.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Gamepad2 size={15} className="text-neo-primary" />
+                    <span className="text-xs font-black uppercase tracking-wider">
+                      {message.game.type === 'ttt'
+                        ? 'Tic-Tac-Toe'
+                        : message.game.type === 'c4'
+                        ? 'Connect 4 Arena'
+                        : message.game.type === 'memory'
+                        ? 'Cosmic Memory Flip'
+                        : message.game.type === 'hangman'
+                        ? 'Word Guess Duel'
+                        : message.game.type === 'tod'
+                        ? 'Truth or Dare'
+                        : 'Rock Paper Scissors'}
+                    </span>
+                  </div>
+                  {(message.game.winner || message.game.isDraw) && (
+                    <button
+                      type="button"
+                      onClick={() => onGameMove?.(message, { rematch: true })}
+                      className="px-2 py-0.5 rounded-full bg-neo-primary/20 text-neo-primary text-[10px] font-bold flex items-center gap-1 hover:bg-neo-primary/30"
+                    >
+                      <RotateCcw size={10} /> Rematch
+                    </button>
+                  )}
+                </div>
+
+                {message.game.type === 'ttt' && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1.5 bg-black/20 p-2 rounded-2xl border border-white/10">
+                      {(message.game.board || Array(9).fill('')).map((cell, idx) => {
+                        const isWinCell = message.game.winLine?.includes(idx);
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={Boolean(cell || message.game.winner || message.game.isDraw)}
+                            onClick={() => onGameMove?.(message, { index: idx })}
+                            className={`h-14 rounded-xl font-black text-xl flex items-center justify-center border transition-all ${
+                              isWinCell
+                                ? 'bg-neo-primary/30 border-neo-primary'
+                                : 'bg-neo-surface/70 border-neo-border hover:border-neo-primary/50'
+                            } ${cell === 'X' ? 'text-neo-cyan' : 'text-neo-pink'}`}
+                          >
+                            {cell}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] font-bold text-center opacity-85">
+                      {message.game.winner
+                        ? `🏆 ${message.game.winnerSymbol} Wins!`
+                        : message.game.isDraw
+                        ? '🤝 Draw Game!'
+                        : message.game.turnUid && message.game.turnUid !== user?._id
+                        ? `Waiting for opponent (${message.game.turnSymbol || 'O'})...`
+                        : `Your turn (${message.game.turnSymbol || 'X'})`}
+                    </p>
+                  </>
+                )}
+
+                {message.game.type === 'rps' && (() => {
+                  const choices = message.game.choices || {};
+                  const entries = Object.entries(choices);
+                  const myMove = choices[user?._id];
+                  const revealed = entries.length >= 2;
+                  const moveEmoji = { rock: '🪨', paper: '📄', scissors: '✂️' };
+
+                  let statusText = 'Pick your move secretly!';
+                  if (revealed) {
+                    if (message.game.isDraw) {
+                      statusText = '🤝 Tie! Rematch?';
+                    } else if (message.game.winner === user?._id) {
+                      statusText = '🏆 You Won!';
+                    } else {
+                      statusText = `🏆 ${message.game.winnerName || 'Opponent'} Won!`;
+                    }
+                  } else if (myMove) {
+                    statusText = `Locked ${moveEmoji[myMove]} · Waiting for opponent...`;
+                  }
+
+                  return (
+                    <>
+                      {revealed ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {entries.map(([uid, mv]) => (
+                            <div
+                              key={uid}
+                              className={`p-2.5 rounded-xl border text-center ${
+                                message.game.winner === uid
+                                  ? 'border-neo-primary bg-neo-primary/15'
+                                  : 'border-neo-border bg-black/20'
+                              }`}
+                            >
+                              <p className="text-2xl">{moveEmoji[mv]}</p>
+                              <p className="text-[10px] font-bold truncate mt-1">
+                                {uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Opponent')}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'rock', emoji: '🪨', label: 'Rock' },
+                            { id: 'paper', emoji: '📄', label: 'Paper' },
+                            { id: 'scissors', emoji: '✂️', label: 'Scissors' }
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={Boolean(myMove)}
+                              onClick={() => onGameMove?.(message, { rpsMove: opt.id })}
+                              className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition-all ${
+                                myMove === opt.id
+                                  ? 'border-neo-primary bg-neo-primary/20'
+                                  : 'border-neo-border bg-black/20 hover:border-neo-primary/50 disabled:opacity-40'
+                              }`}
+                            >
+                              <span className="text-xl">{opt.emoji}</span>
+                              <span className="text-[10px] font-bold">{opt.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-[11px] font-bold text-center opacity-85">{statusText}</p>
+                    </>
+                  );
+                })()}
+
+                {message.game.type === 'c4' && (() => {
+                  const board = message.game.board || Array(42).fill('');
+                  const winSet = new Set(message.game.winCells || []);
+                  return (
+                    <>
+                      <div className="bg-black/25 p-2 rounded-2xl border border-white/10 space-y-1">
+                        <div className="grid grid-cols-7 gap-1">
+                          {[0, 1, 2, 3, 4, 5, 6].map((col) => {
+                            const colFull = Boolean(board[col]);
+                            return (
+                              <button
+                                key={`drop-${col}`}
+                                type="button"
+                                disabled={colFull || Boolean(message.game.winner || message.game.isDraw)}
+                                onClick={() => onGameMove?.(message, { col })}
+                                className="py-1 rounded-lg bg-neo-primary/15 hover:bg-neo-primary hover:text-black text-[10px] font-black text-neo-primary disabled:opacity-25 transition-colors"
+                              >
+                                ↓
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {board.map((cell, idx) => (
+                            <div
+                              key={idx}
+                              className={`aspect-square rounded-full border flex items-center justify-center transition-all ${
+                                winSet.has(idx)
+                                  ? 'ring-2 ring-white border-white scale-105'
+                                  : 'border-white/10'
+                              } ${
+                                cell === 'R'
+                                  ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.65)]'
+                                  : cell === 'Y'
+                                  ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]'
+                                  : 'bg-black/40'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-[11px] font-bold text-center opacity-85">
+                        {message.game.winner
+                          ? `🏆 ${message.game.winnerSymbol === 'R' ? '🔴 Red' : '🟡 Gold'} Wins!`
+                          : message.game.isDraw
+                          ? '🤝 Board Full — Draw!'
+                          : `Turn: ${message.game.turnSymbol === 'Y' ? '🟡 Gold' : '🔴 Red'}`}
+                      </p>
+                    </>
+                  );
+                })()}
+
+                {message.game.type === 'memory' && (() => {
+                  const cards = message.game.cards || [];
+                  const matched = new Set(message.game.matched || []);
+                  const flipped = new Set(message.game.flipped || []);
+                  const scores = message.game.scores || {};
+                  const scoreEntries = Object.entries(scores);
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-4 gap-1.5 bg-black/20 p-2 rounded-2xl border border-white/10">
+                        {cards.map((emoji, idx) => {
+                          const isOpen = matched.has(idx) || flipped.has(idx);
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={isOpen || Boolean(message.game.winner || message.game.isDraw)}
+                              onClick={() => onGameMove?.(message, { cardIndex: idx })}
+                              className={`h-11 rounded-xl text-lg flex items-center justify-center border transition-all ${
+                                matched.has(idx)
+                                  ? 'bg-neo-primary/20 border-neo-primary/60'
+                                  : isOpen
+                                  ? 'bg-neo-surface border-neo-cyan'
+                                  : 'bg-neo-surface/80 border-neo-border hover:border-neo-primary/50 text-neo-primary font-black text-xs'
+                              }`}
+                            >
+                              {isOpen ? emoji : '?'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold px-1 opacity-85">
+                        <span>
+                          {scoreEntries.length > 0
+                            ? scoreEntries
+                                .map(([uid, sc]) => `${uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Player')}: ${sc}`)
+                                .join(' · ')
+                            : 'Tap 2 cards to match pairs!'}
+                        </span>
+                        {message.game.winner && (
+                          <span className="text-neo-primary">
+                            🏆 {message.game.winner === user?._id ? 'You Won!' : `${message.game.winnerName || 'Winner'} Won!`}
+                          </span>
+                        )}
+                        {message.game.isDraw && <span className="text-amber-400">🤝 Tie!</span>}
+                      </div>
+                    </>
+                  );
+                })()}
+
+                {message.game.type === 'hangman' && (() => {
+                  const word = message.game.word || 'COSMIFY';
+                  const guessed = new Set(message.game.guessed || []);
+                  const wrongCount = message.game.wrongCount || 0;
+                  const maxWrong = 6;
+                  const solved = word.split('').every((ch) => guessed.has(ch));
+                  const lost = wrongCount >= maxWrong;
+                  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+                  return (
+                    <>
+                      <div className="p-3 rounded-2xl bg-black/25 border border-white/10 text-center space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-bold opacity-80">
+                          <span>Lives: {'❤️'.repeat(Math.max(0, maxWrong - wrongCount))}{'🖤'.repeat(Math.min(maxWrong, wrongCount))}</span>
+                          <span>{word.length} letters</span>
+                        </div>
+                        <p className="text-lg font-mono font-black tracking-[0.25em] text-neo-primary">
+                          {word
+                            .split('')
+                            .map((ch) => (guessed.has(ch) || lost ? ch : '_'))
+                            .join(' ')}
+                        </p>
+                      </div>
+
+                      {!solved && !lost ? (
+                        <div className="flex flex-wrap gap-1 justify-center">
+                          {alphabet.map((letter) => {
+                            const used = guessed.has(letter);
+                            const hit = used && word.includes(letter);
+                            return (
+                              <button
+                                key={letter}
+                                type="button"
+                                disabled={used}
+                                onClick={() => onGameMove?.(message, { letter })}
+                                className={`w-6 h-6 rounded-md text-[10px] font-black border transition-all ${
+                                  hit
+                                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                                    : used
+                                    ? 'bg-black/20 border-transparent text-neo-text-dim opacity-30'
+                                    : 'bg-neo-surface/80 border-neo-border hover:border-neo-primary text-neo-text'
+                                }`}
+                              >
+                                {letter}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between px-1">
+                          <p className="text-[11px] font-bold">
+                            {solved ? '🎉 Word Cracked!' : `💀 Answer: ${word}`}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => onGameMove?.(message, { rematch: true })}
+                            className="px-2.5 py-1 rounded-full bg-neo-primary/20 text-neo-primary text-[10px] font-bold flex items-center gap-1"
+                          >
+                            <RotateCcw size={10} /> New Word
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+
+                {message.game.type === 'tod' && (
+                  <div className="space-y-2.5">
+                    {message.game.prompt ? (
+                      <div className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-1.5">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                            message.game.mode === 'truth'
+                              ? 'bg-neo-cyan/20 text-neo-cyan'
+                              : 'bg-neo-pink/20 text-neo-pink'
+                          }`}
+                        >
+                          {message.game.mode}
+                        </span>
+                        <p className="text-xs font-medium leading-relaxed">{message.game.prompt}</p>
+                        {message.game.pickerName && (
+                          <p className="text-[10px] opacity-60">Drawn by {message.game.pickerName}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs opacity-80 text-center py-1">
+                        Choose Truth or Dare to draw a challenge!
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onGameMove?.(message, { drawMode: 'truth' })}
+                        className="py-2 rounded-xl bg-neo-cyan/15 hover:bg-neo-cyan/25 border border-neo-cyan/40 text-neo-cyan text-xs font-black uppercase tracking-wider"
+                      >
+                        💬 Truth
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onGameMove?.(message, { drawMode: 'dare' })}
+                        className="py-2 rounded-xl bg-neo-pink/15 hover:bg-neo-pink/25 border border-neo-pink/40 text-neo-pink text-xs font-black uppercase tracking-wider"
+                      >
+                        🔥 Dare
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Interactive Poll Card */}
@@ -613,19 +1018,74 @@ const MessageItem = ({
                       style={{ width: `${audioProgress}%` }}
                     />
                   </div>
-                  <div className="flex justify-between text-[10px] font-mono opacity-70">
-                    <span>Voice note</span>
-                    <span>{formatDuration(audioDuration)}</span>
+                  <div className="flex justify-between items-center text-[10px] font-mono opacity-75">
+                    <span>Voice note · {formatDuration(audioDuration)}</span>
+                    <button
+                      type="button"
+                      onClick={cycleSpeed}
+                      className="px-1.5 py-0.5 rounded-md bg-black/25 hover:bg-neo-primary hover:text-black font-bold transition-colors"
+                      title="Playback Speed"
+                    >
+                      {playbackSpeed}x
+                    </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Text Content */}
-            {message.text && (
-              <p className="text-[14px] md:text-[15px] leading-relaxed font-light tracking-wide whitespace-pre-wrap break-words">
-                {renderFormattedText(message.text, searchQuery)}
-              </p>
+            {/* Ghost Secret Message OR Standard Text Content */}
+            {message.ghostVanished ? (
+              <div className="flex items-center gap-2 text-xs italic opacity-65 py-0.5">
+                <Ghost size={14} className="text-neo-pink" />
+                <span>Secret message vanished</span>
+              </div>
+            ) : message.ghostSeconds && !isOwn && !ghostRevealed ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setGhostRevealed(true);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/25 border border-neo-pink/40 hover:border-neo-pink text-left transition-all"
+              >
+                <Ghost size={16} className="text-neo-pink animate-pulse flex-shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-neo-pink">Tap to Reveal Secret</p>
+                  <p className="text-[10px] opacity-70">Self-destructs in {message.ghostSeconds}s</p>
+                </div>
+              </button>
+            ) : (
+              <>
+                {message.ghostSeconds && (
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neo-pink mb-1">
+                    <Ghost size={11} />
+                    <span>
+                      {ghostCountdown !== null
+                        ? `Vanishing in ${ghostCountdown}s`
+                        : `Secret · ${message.ghostSeconds}s self-destruct`}
+                    </span>
+                  </div>
+                )}
+
+                {message.text && (
+                  <p className="text-[14px] md:text-[15px] leading-relaxed font-light tracking-wide whitespace-pre-wrap break-words">
+                    {renderFormattedText(message.text, searchQuery)}
+                  </p>
+                )}
+
+                {message.effect && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTriggerEffect?.(message.effect);
+                    }}
+                    className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/25 hover:bg-neo-primary/20 border border-white/10 text-[10px] font-bold text-neo-primary transition-colors"
+                  >
+                    <Sparkles size={10} /> Replay {message.effect}
+                  </button>
+                )}
+              </>
             )}
 
             {/* Timestamp & Status */}
@@ -679,6 +1139,7 @@ const MessageItem = ({
               })}
             </div>
           )}
+          </div>
         </div>
       </motion.div>
 

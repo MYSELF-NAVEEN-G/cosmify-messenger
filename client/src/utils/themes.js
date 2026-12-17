@@ -124,18 +124,18 @@ export const themes = [
   // Classic & Cosmic Themes
   {
     id: 'default',
-    name: 'Classic Dark',
-    tagline: 'Emerald Slate · Clean Minimal',
+    name: 'Cosmify Aurora',
+    tagline: 'Electric Cyan · Indigo Space Glass',
     category: 'classic',
     type: 'dark',
-    primary: '#00a884',
-    secondary: '#00e5ff',
+    primary: '#00e5ff',
+    secondary: '#a855f7',
     accent: '#ff4d8d',
-    msgOwn: '#005c4b',
-    msgOther: '#202c33',
-    text: '#e9edef',
-    color: 'bg-[#0b141a]',
-    preview: 'radial-gradient(circle at 25% 25%, rgba(0, 168, 132, 0.28), transparent 55%), linear-gradient(135deg, #0b141a 0%, #13232c 100%)'
+    msgOwn: 'linear-gradient(135deg, #2563eb 0%, #7c3aed 100%)',
+    msgOther: '#161d35',
+    text: '#f1f5f9',
+    color: 'bg-[#070a14]',
+    preview: 'radial-gradient(circle at 25% 25%, rgba(0, 229, 255, 0.34), transparent 55%), radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.3), transparent 55%), linear-gradient(135deg, #070a14 0%, #111936 100%)'
   },
   {
     id: 'nebula',
@@ -264,6 +264,16 @@ export const storyBackgrounds = [
   { id: 'doraemon', label: '22nd Century', gradient: 'linear-gradient(135deg, #0284c7 0%, #38bdf8 55%, #e0f2fe 100%)' },
   { id: 'shinchan', label: 'Chocobi Pop', gradient: 'linear-gradient(135deg, #ef4444 0%, #facc15 55%, #10b981 100%)' },
   { id: 'cosmic', label: 'Cosmic Violet', gradient: 'linear-gradient(135deg, #4f46e5 0%, #9333ea 50%, #ec4899 100%)' }
+];
+
+export const moodPresets = [
+  { id: 'none', emoji: '', label: 'Clear Vibe' },
+  { id: 'gaming', emoji: '🎮', label: 'Gaming' },
+  { id: 'anime', emoji: '🍿', label: 'Watching Anime' },
+  { id: 'vibing', emoji: '🎧', label: 'Vibing' },
+  { id: 'grinding', emoji: '⚡', label: 'Grinding' },
+  { id: 'chill', emoji: '☕', label: 'Chilling' },
+  { id: 'lit', emoji: '🔥', label: 'Fired Up' }
 ];
 
 export const playNotificationChime = (style = 'classic') => {

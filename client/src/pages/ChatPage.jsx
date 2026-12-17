@@ -2,16 +2,19 @@ import { useState, useEffect } from 'react';
 import ChatList from '../components/ChatList';
 import ChatBox from '../components/ChatBox';
 import SettingsDrawer from '../components/SettingsDrawer';
+import ThemeSelector from '../components/ThemeSelector';
 import { useChat } from '../context/ChatContext';
-import { Settings, UserPlus, X } from 'lucide-react';
+import { themes } from '../utils/themes';
+import { Settings, UserPlus, X, Palette } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '../components/Logo';
 import CreateGroupDrawer from '../components/CreateGroupDrawer';
 
 const ChatPage = () => {
-  const { selectedChat, setSelectedChat, notification, dismissNotification } = useChat();
+  const { selectedChat, setSelectedChat, notification, dismissNotification, user, updateSettings } = useChat();
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [showQuickThemes, setShowQuickThemes] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
   useEffect(() => {
@@ -21,7 +24,10 @@ const ChatPage = () => {
   }, []);
 
   return (
-    <div className="h-full w-full flex relative overflow-hidden bg-neo-bg transition-colors duration-500">
+    <div className="h-full w-full flex relative overflow-hidden bg-neo-bg md:p-3 md:gap-3 transition-colors duration-500">
+      {/* Ambient Cosmic Backdrop */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(0,229,255,0.09),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.1),transparent_50%)]" />
+
       {/* Sidebar Panel */}
       <AnimatePresence mode="wait">
         {(!selectedChat || !isMobile) && (
@@ -30,33 +36,44 @@ const ChatPage = () => {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -100, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className={`flex-none w-full md:w-[350px] lg:w-[400px] h-full bg-neo-surface z-20 flex flex-col border-r border-neo-border relative ${selectedChat && isMobile ? 'hidden' : 'flex'}`}
+            className={`flex-none w-full md:w-[340px] lg:w-[390px] h-full bg-neo-surface/90 backdrop-blur-xl z-20 flex flex-col border-r md:border border-neo-border md:rounded-[28px] md:shadow-2xl overflow-hidden relative ${selectedChat && isMobile ? 'hidden' : 'flex'}`}
           >
             {/* Sidebar Header */}
-            <div className="h-[72px] md:h-[80px] px-5 md:px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface">
+            <div className="h-[72px] md:h-[78px] px-5 md:px-6 flex items-center justify-between border-b border-neo-border bg-neo-surface/60">
               <div className="flex items-center gap-3 group">
-                <div className="w-10 h-10 flex items-center justify-center p-1">
+                <div className="w-10 h-10 rounded-2xl bg-neo-primary/10 border border-neo-primary/30 flex items-center justify-center p-1.5">
                   <Logo className="w-full h-full text-neo-primary" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-xl font-black text-neo-text tracking-widest uppercase italic truncate">Cosmify</span>
+                  <span className="text-lg font-black text-neo-text tracking-widest uppercase italic truncate leading-none">Cosmify</span>
+                  <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-neo-primary mt-0.5">Cosmic Space</span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <button
+                  type="button"
+                  className="neo-btn-icon"
+                  title="Browse Themes"
+                  onClick={() => setShowQuickThemes(true)}
+                >
+                  <Palette size={19} />
+                </button>
+                <button
+                  type="button"
                   className="neo-btn-icon"
                   title="New Group"
                   onClick={() => setShowCreateGroup(true)}
                 >
-                  <UserPlus size={20} />
+                  <UserPlus size={19} />
                 </button>
                 <button
+                  type="button"
                   className="neo-btn-icon"
                   title="Settings"
                   onClick={() => setShowSettings(true)}
                 >
-                  <Settings size={20} />
+                  <Settings size={19} />
                 </button>
               </div>
             </div>
@@ -76,9 +93,25 @@ const ChatPage = () => {
       </AnimatePresence>
 
       {/* Main Chat Hub Panel */}
-      <main className={`flex-1 w-full min-w-0 h-full relative z-10 flex flex-col overflow-hidden md:shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
+      <main className={`flex-1 w-full min-w-0 h-full relative z-10 flex flex-col overflow-hidden md:rounded-[28px] md:border md:border-neo-border md:shadow-2xl ${!selectedChat ? 'hidden md:flex' : 'flex'}`}>
         <ChatBox />
       </main>
+
+      <ThemeSelector
+        isOpen={showQuickThemes}
+        onClose={() => setShowQuickThemes(false)}
+        currentTheme={user?.defaultTheme || 'default'}
+        onSelectTheme={(id) => {
+          const picked = themes.find((t) => t.id === id);
+          updateSettings({
+            defaultTheme: id,
+            ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+              ? { chatWallpaper: 'auto' }
+              : {})
+          });
+          setShowQuickThemes(false);
+        }}
+      />
 
       {/* Floating In-App Message Notifications */}
       <div className="fixed top-4 right-4 z-[150] flex flex-col gap-2 max-w-[320px] pointer-events-none">

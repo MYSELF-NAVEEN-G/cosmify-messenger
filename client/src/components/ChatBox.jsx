@@ -44,7 +44,13 @@ import {
   Pencil,
   BarChart2,
   Sparkles,
-  EyeOff
+  EyeOff,
+  Plus,
+  Paintbrush,
+  Gamepad2,
+  Ghost,
+  Wand2,
+  Palette
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -57,16 +63,109 @@ import EmojiPicker from './EmojiPicker';
 import PollModal from './PollModal';
 import ForwardModal from './ForwardModal';
 import SharedMediaModal from './SharedMediaModal';
+import DoodleModal from './DoodleModal';
+import GameModal from './GameModal';
+import EffectOverlay from './EffectOverlay';
 import { themes } from '../utils/themes';
 
 const SLASH_COMMANDS = [
+  { cmd: '/c4', desc: 'Start Connect 4 Arena (🔴 vs 🟡)' },
+  { cmd: '/ttt', desc: 'Start a live Tic-Tac-Toe duel' },
+  { cmd: '/rps', desc: 'Challenge to Rock Paper Scissors' },
+  { cmd: '/memory', desc: 'Play Cosmic Memory Pair Flip' },
+  { cmd: '/word', desc: 'Start Word Guess / Hangman duel' },
+  { cmd: '/tod', desc: 'Play Truth or Dare party prompts' },
+  { cmd: '/doodle', desc: 'Open Neon Sketch & Doodle Pad' },
   { cmd: '/poll', desc: 'Create an interactive in-chat poll' },
+  { cmd: '/ghost', desc: 'Toggle 10s self-destruct secret mode' },
+  { cmd: '/confetti', desc: 'Burst screen with Confetti 🎉' },
+  { cmd: '/hearts', desc: 'Burst screen with Hearts ❤️' },
+  { cmd: '/lightning', desc: 'Burst screen with Thunder ⚡' },
+  { cmd: '/fire', desc: 'Burst screen with Flames 🔥' },
   { cmd: '/flip', desc: 'Flip a coin (Heads or Tails)' },
   { cmd: '/roll', desc: 'Roll a 6-sided dice' },
   { cmd: '/shrug', desc: 'Insert ¯\\_(ツ)_/¯' },
   { cmd: '/spoiler', desc: 'Wrap hidden ||spoiler text||' },
   { cmd: '/spark', desc: 'Send a hype anime spark!' }
 ];
+
+const TTT_WIN_LINES = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6]
+];
+
+const MEMORY_EMOJIS = ['⚡', '🔥', '🚀', '🐉', '🎮', '🌟'];
+
+const buildMemoryDeck = () => {
+  const deck = [...MEMORY_EMOJIS, ...MEMORY_EMOJIS];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+};
+
+const HANGMAN_WORDS = [
+  'PIKACHU',
+  'OMNITRIX',
+  'DORAEMON',
+  'SHINCHAN',
+  'DRACONIUM',
+  'NARUTO',
+  'RASENGAN',
+  'COSMIFY',
+  'SUPERSAIYAN',
+  'SPIDERMAN',
+  'STARLIGHT',
+  'GALAXY'
+];
+
+const TOD_PROMPTS = {
+  truth: [
+    'Who was your favorite cartoon hero growing up?',
+    'What is the funniest text you accidentally sent to the wrong chat?',
+    'If you could have one Doraemon gadget for a week, which one would you pick?',
+    'What song do you secretly replay on repeat?',
+    'Which friend in this app texts back the fastest?'
+  ],
+  dare: [
+    'Send a Doodle drawing of a Pikachu or alien in 20 seconds!',
+    'Reply to your next 3 messages using ONLY emojis or stickers!',
+    'Set your Vibe badge to "🎮 Gaming" for the next hour!',
+    'Send a Ghost 10s secret compliment right now!',
+    'Challenge the next person who replies to a Connect 4 match!'
+  ]
+};
+
+const checkConnect4Win = (board) => {
+  const ROWS = 6;
+  const COLS = 7;
+  const directions = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1]
+  ];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const sym = board[r * COLS + c];
+      if (!sym) continue;
+      for (const [dr, dc] of directions) {
+        const cells = [r * COLS + c];
+        for (let k = 1; k < 4; k++) {
+          const nr = r + dr * k;
+          const nc = c + dc * k;
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) break;
+          if (board[nr * COLS + nc] !== sym) break;
+          cells.push(nr * COLS + nc);
+        }
+        if (cells.length === 4) return cells;
+      }
+    }
+  }
+  return null;
+};
 
 const formatLastSeen = (ts) => {
   if (!ts) return 'offline';
@@ -116,7 +215,15 @@ const ChatBox = () => {
   const [forwardTarget, setForwardTarget] = useState(null);
   const [isPollModalOpen, setIsPollModalOpen] = useState(false);
   const [isSharedMediaOpen, setIsSharedMediaOpen] = useState(false);
+  const [isDoodleModalOpen, setIsDoodleModalOpen] = useState(false);
+  const [isGameModalOpen, setIsGameModalOpen] = useState(false);
+  const [showToolsTray, setShowToolsTray] = useState(false);
+  const [ghostMode, setGhostMode] = useState(false);
+  const [selectedEffect, setSelectedEffect] = useState(null);
+  const [activeEffect, setActiveEffect] = useState(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const lastSeenEffectMsgIdRef = useRef(null);
+  const initialMsgLoadRef = useRef(true);
 
   // Voice recording states
   const [isRecording, setIsRecording] = useState(false);
@@ -159,6 +266,13 @@ const ChatBox = () => {
     setEditingMessage(null);
     setForwardTarget(null);
     setIsSharedMediaOpen(false);
+    setIsDoodleModalOpen(false);
+    setIsGameModalOpen(false);
+    setShowToolsTray(false);
+    setGhostMode(false);
+    setSelectedEffect(null);
+    initialMsgLoadRef.current = true;
+    lastSeenEffectMsgIdRef.current = null;
     setShowScrollBottom(false);
     setShowEmojiPicker(false);
     setImagePreview(null);
@@ -228,6 +342,18 @@ const ChatBox = () => {
 
       setMessages(filteredMsgs);
       setLoading(false);
+
+      if (initialMsgLoadRef.current) {
+        initialMsgLoadRef.current = false;
+        const newest = filteredMsgs[filteredMsgs.length - 1];
+        if (newest) lastSeenEffectMsgIdRef.current = newest._id;
+      } else {
+        const newest = filteredMsgs[filteredMsgs.length - 1];
+        if (newest?.effect && newest._id !== lastSeenEffectMsgIdRef.current) {
+          lastSeenEffectMsgIdRef.current = newest._id;
+          setActiveEffect({ type: newest.effect, key: Date.now() });
+        }
+      }
     }, (err) => {
       console.error("Error fetching messages:", err);
       setError("Failed to load messages. Check Firestore rules.");
@@ -413,11 +539,518 @@ const ChatBox = () => {
     return trimmed;
   };
 
+  const triggerScreenEffect = useCallback((effectType) => {
+    if (!effectType) return;
+    setActiveEffect({ type: effectType, key: Date.now() });
+  }, []);
+
+  const handleStartGame = async (gameType, opts = {}) => {
+    if (!user?._id || !selectedChat?._id || isBlocked) return;
+
+    let gamePayload;
+    let previewLabel;
+
+    if (gameType === 'ttt') {
+      gamePayload = {
+        type: 'ttt',
+        board: Array(9).fill(''),
+        players: { X: user._id },
+        turnSymbol: 'O',
+        turnUid: null,
+        winner: null,
+        winnerSymbol: null,
+        winLine: null,
+        isDraw: false
+      };
+      previewLabel = '🎮 Tic-Tac-Toe Duel';
+    } else if (gameType === 'c4') {
+      gamePayload = {
+        type: 'c4',
+        board: Array(42).fill(''),
+        players: { R: user._id },
+        turnSymbol: 'R',
+        winner: null,
+        winnerSymbol: null,
+        winCells: null,
+        isDraw: false
+      };
+      previewLabel = '🔴🟡 Connect 4 Arena';
+    } else if (gameType === 'memory') {
+      gamePayload = {
+        type: 'memory',
+        cards: buildMemoryDeck(),
+        matched: [],
+        flipped: [],
+        scores: { [user._id]: 0 },
+        names: { [user._id]: user.username || 'Player 1' },
+        winner: null,
+        winnerName: null,
+        isDraw: false
+      };
+      previewLabel = '🎴 Cosmic Memory Flip';
+    } else if (gameType === 'hangman') {
+      const pickedWord =
+        opts.customWord && opts.customWord.length >= 3
+          ? opts.customWord
+          : HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)];
+      gamePayload = {
+        type: 'hangman',
+        word: pickedWord,
+        guessed: [],
+        wrongCount: 0,
+        winner: null,
+        isDraw: false
+      };
+      previewLabel = '🔤 Word Guess Duel';
+    } else if (gameType === 'tod') {
+      gamePayload = {
+        type: 'tod',
+        mode: null,
+        prompt: null,
+        pickerName: null
+      };
+      previewLabel = '🔥 Truth or Dare';
+    } else {
+      gamePayload = {
+        type: 'rps',
+        choices: {},
+        names: { [user._id]: user.username || 'Player 1' },
+        winner: null,
+        winnerName: null,
+        isDraw: false
+      };
+      previewLabel = '✊✋✌️ Rock Paper Scissors';
+    }
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: '',
+        game: gamePayload,
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: {
+          text: previewLabel,
+          senderId: user._id,
+          createdAt: serverTimestamp(),
+          status: 'sent'
+        },
+        updatedAt: serverTimestamp(),
+        ...buildUnreadUpdates()
+      });
+    } catch (err) {
+      console.error('Start game failed:', err);
+      setError('Could not launch mini-game.');
+    }
+  };
+
+  const handleGameMove = async (msg, payload) => {
+    if (!msg?._id || !msg.game || !user?._id) return;
+    const game = msg.game;
+
+    if (game.type === 'ttt') {
+      if (payload.rematch) {
+        const resetGame = {
+          type: 'ttt',
+          board: Array(9).fill(''),
+          players: { X: user._id },
+          turnSymbol: 'O',
+          turnUid: null,
+          winner: null,
+          winnerSymbol: null,
+          winLine: null,
+          isDraw: false
+        };
+        await updateDoc(doc(db, 'messages', msg._id), { game: resetGame }).catch(console.error);
+        return;
+      }
+
+      if (game.winner || game.isDraw) return;
+      const idx = payload.index;
+      const board = [...(game.board || Array(9).fill(''))];
+      if (board[idx]) return;
+
+      const players = { ...(game.players || {}) };
+      let mySymbol = null;
+      if (players.X === user._id) mySymbol = 'X';
+      else if (players.O === user._id) mySymbol = 'O';
+      else if (!players.O) {
+        players.O = user._id;
+        mySymbol = 'O';
+      } else {
+        return;
+      }
+
+      // First move allowed by creator as X if board is completely empty, otherwise enforce turnSymbol
+      const isEmptyBoard = board.every((c) => !c);
+      const expectedSymbol = isEmptyBoard ? mySymbol : (game.turnSymbol || 'X');
+      if (!isEmptyBoard && mySymbol !== expectedSymbol) return;
+
+      board[idx] = mySymbol;
+
+      let winLine = null;
+      for (const line of TTT_WIN_LINES) {
+        const [a, b, c] = line;
+        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+          winLine = line;
+          break;
+        }
+      }
+      const isDraw = !winLine && board.every(Boolean);
+      const nextSymbol = mySymbol === 'X' ? 'O' : 'X';
+
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: {
+          ...game,
+          board,
+          players,
+          turnSymbol: nextSymbol,
+          turnUid: players[nextSymbol] || null,
+          winner: winLine ? user._id : null,
+          winnerSymbol: winLine ? mySymbol : null,
+          winLine,
+          isDraw
+        }
+      }).catch(console.error);
+      return;
+    }
+
+    if (game.type === 'rps') {
+      if (payload.rematch) {
+        await updateDoc(doc(db, 'messages', msg._id), {
+          game: {
+            type: 'rps',
+            choices: {},
+            names: { [user._id]: user.username || 'Player 1' },
+            winner: null,
+            winnerName: null,
+            isDraw: false
+          }
+        }).catch(console.error);
+        return;
+      }
+
+      const move = payload.rpsMove;
+      if (!move) return;
+      const choices = { ...(game.choices || {}) };
+      const names = { ...(game.names || {}), [user._id]: user.username || 'Player' };
+      if (choices[user._id] || Object.keys(choices).length >= 2) return;
+      choices[user._id] = move;
+
+      const entries = Object.entries(choices);
+      let winner = null;
+      let winnerName = null;
+      let isDraw = false;
+
+      if (entries.length >= 2) {
+        const [[u1, m1], [u2, m2]] = entries;
+        if (m1 === m2) {
+          isDraw = true;
+        } else if (
+          (m1 === 'rock' && m2 === 'scissors') ||
+          (m1 === 'paper' && m2 === 'rock') ||
+          (m1 === 'scissors' && m2 === 'paper')
+        ) {
+          winner = u1;
+          winnerName = names[u1] || 'Player 1';
+        } else {
+          winner = u2;
+          winnerName = names[u2] || 'Player 2';
+        }
+      }
+
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: { ...game, choices, names, winner, winnerName, isDraw }
+      }).catch(console.error);
+      return;
+    }
+
+    if (game.type === 'c4') {
+      if (payload.rematch) {
+        await updateDoc(doc(db, 'messages', msg._id), {
+          game: {
+            type: 'c4',
+            board: Array(42).fill(''),
+            players: { R: user._id },
+            turnSymbol: 'R',
+            winner: null,
+            winnerSymbol: null,
+            winCells: null,
+            isDraw: false
+          }
+        }).catch(console.error);
+        return;
+      }
+
+      if (game.winner || game.isDraw || typeof payload.col !== 'number') return;
+      const COLS = 7;
+      const ROWS = 6;
+      const board = [...(game.board || Array(42).fill(''))];
+
+      const players = { ...(game.players || {}) };
+      let mySymbol = null;
+      if (players.R === user._id) mySymbol = 'R';
+      else if (players.Y === user._id) mySymbol = 'Y';
+      else if (!players.Y) {
+        players.Y = user._id;
+        mySymbol = 'Y';
+      } else {
+        return;
+      }
+
+      const isEmptyBoard = board.every((c) => !c);
+      if (!isEmptyBoard && mySymbol !== (game.turnSymbol || 'R')) return;
+
+      let targetCell = -1;
+      for (let r = ROWS - 1; r >= 0; r--) {
+        const idx = r * COLS + payload.col;
+        if (!board[idx]) {
+          targetCell = idx;
+          break;
+        }
+      }
+      if (targetCell === -1) return;
+
+      board[targetCell] = mySymbol;
+      const winCells = checkConnect4Win(board);
+      const isDraw = !winCells && board.every(Boolean);
+      const nextSymbol = mySymbol === 'R' ? 'Y' : 'R';
+
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: {
+          ...game,
+          board,
+          players,
+          turnSymbol: nextSymbol,
+          winner: winCells ? user._id : null,
+          winnerSymbol: winCells ? mySymbol : null,
+          winCells,
+          isDraw
+        }
+      }).catch(console.error);
+      return;
+    }
+
+    if (game.type === 'memory') {
+      if (payload.rematch) {
+        await updateDoc(doc(db, 'messages', msg._id), {
+          game: {
+            type: 'memory',
+            cards: buildMemoryDeck(),
+            matched: [],
+            flipped: [],
+            scores: { [user._id]: 0 },
+            names: { [user._id]: user.username || 'Player 1' },
+            winner: null,
+            winnerName: null,
+            isDraw: false
+          }
+        }).catch(console.error);
+        return;
+      }
+
+      if (game.winner || game.isDraw || typeof payload.cardIndex !== 'number') return;
+      const cards = game.cards || [];
+      const matched = [...(game.matched || [])];
+      let flipped = [...(game.flipped || [])];
+      const scores = { ...(game.scores || {}), [user._id]: game.scores?.[user._id] || 0 };
+      const names = { ...(game.names || {}), [user._id]: user.username || 'Player' };
+
+      if (matched.includes(payload.cardIndex)) return;
+      if (flipped.length >= 2) {
+        flipped = [];
+      }
+      if (flipped.includes(payload.cardIndex)) return;
+      flipped.push(payload.cardIndex);
+
+      if (flipped.length === 2) {
+        const [a, b] = flipped;
+        if (cards[a] && cards[a] === cards[b]) {
+          matched.push(a, b);
+          flipped = [];
+          scores[user._id] = (scores[user._id] || 0) + 1;
+        }
+      }
+
+      let winner = null;
+      let winnerName = null;
+      let isDraw = false;
+      if (matched.length >= cards.length && cards.length > 0) {
+        const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+        if (sorted.length >= 2 && sorted[0][1] === sorted[1][1]) {
+          isDraw = true;
+        } else if (sorted.length > 0) {
+          winner = sorted[0][0];
+          winnerName = names[winner] || 'Player';
+        }
+      }
+
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: { ...game, matched, flipped, scores, names, winner, winnerName, isDraw }
+      }).catch(console.error);
+      return;
+    }
+
+    if (game.type === 'hangman') {
+      if (payload.rematch) {
+        const nextWord = HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)];
+        await updateDoc(doc(db, 'messages', msg._id), {
+          game: {
+            type: 'hangman',
+            word: nextWord,
+            guessed: [],
+            wrongCount: 0,
+            winner: null,
+            isDraw: false
+          }
+        }).catch(console.error);
+        return;
+      }
+
+      const letter = payload.letter;
+      if (!letter) return;
+      const word = game.word || 'COSMIFY';
+      const guessed = [...(game.guessed || [])];
+      if (guessed.includes(letter)) return;
+      guessed.push(letter);
+      const wrongCount = (game.wrongCount || 0) + (word.includes(letter) ? 0 : 1);
+      const solved = word.split('').every((ch) => guessed.includes(ch));
+
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: {
+          ...game,
+          guessed,
+          wrongCount,
+          winner: solved ? user._id : null,
+          isDraw: false
+        }
+      }).catch(console.error);
+      return;
+    }
+
+    if (game.type === 'tod' && payload.drawMode) {
+      const pool = TOD_PROMPTS[payload.drawMode] || TOD_PROMPTS.truth;
+      const prompt = pool[Math.floor(Math.random() * pool.length)];
+      await updateDoc(doc(db, 'messages', msg._id), {
+        game: {
+          ...game,
+          mode: payload.drawMode,
+          prompt,
+          pickerName: user.username || 'Player'
+        }
+      }).catch(console.error);
+    }
+  };
+
+  const handleGhostExpire = useCallback(async (msg) => {
+    if (!msg?._id || msg.ghostVanished) return;
+    try {
+      await updateDoc(doc(db, 'messages', msg._id), {
+        ghostVanished: true,
+        text: ''
+      });
+    } catch (err) {
+      console.error('Ghost expire update failed:', err);
+    }
+  }, []);
+
+  const handleSendDoodle = async (file) => {
+    if (!file || !user?._id || !selectedChat?._id || isBlocked) return;
+    setError(null);
+    const imageUrl = await uploadImageWithFallback(
+      file,
+      `doodles/${selectedChat._id}/${Date.now()}.png`
+    );
+    await addDoc(collection(db, 'messages'), {
+      conversationId: selectedChat._id,
+      senderId: user._id,
+      senderName: user.username,
+      senderAvatar: user.avatar,
+      text: '🎨 Doodle',
+      imageUrl,
+      createdAt: serverTimestamp(),
+      status: 'sent'
+    });
+    await updateDoc(doc(db, 'conversations', selectedChat._id), {
+      lastMessage: {
+        text: '🎨 Sent a doodle',
+        senderId: user._id,
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      },
+      updatedAt: serverTimestamp(),
+      ...buildUnreadUpdates()
+    });
+  };
+
   const handleSlashSelect = (cmd) => {
     if (cmd === '/poll') {
       setNewMessage('');
       saveDraft(selectedChat?._id, '');
       setIsPollModalOpen(true);
+      return;
+    }
+    if (cmd === '/ttt') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('ttt');
+      return;
+    }
+    if (cmd === '/c4') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('c4');
+      return;
+    }
+    if (cmd === '/memory') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('memory');
+      return;
+    }
+    if (cmd === '/word') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('hangman');
+      return;
+    }
+    if (cmd === '/tod') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('tod');
+      return;
+    }
+    if (cmd === '/rps') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      handleStartGame('rps');
+      return;
+    }
+    if (cmd === '/doodle') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      setIsDoodleModalOpen(true);
+      return;
+    }
+    if (cmd === '/ghost') {
+      setGhostMode((prev) => !prev);
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      textInputRef.current?.focus();
+      return;
+    }
+    if (['/confetti', '/hearts', '/lightning', '/fire'].includes(cmd)) {
+      const fx = cmd.slice(1);
+      setSelectedEffect(fx);
+      triggerScreenEffect(fx);
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      textInputRef.current?.focus();
       return;
     }
     if (cmd === '/spoiler') {
@@ -439,11 +1072,21 @@ const ChatBox = () => {
     }
     if (!newMessage.trim() || !user?._id || !selectedChat?._id || isBlocked) return;
 
-    if (newMessage.trim().toLowerCase() === '/poll' && !editingMessage) {
-      setNewMessage('');
-      saveDraft(selectedChat._id, '');
-      setIsPollModalOpen(true);
-      return;
+    const rawCmd = newMessage.trim().toLowerCase();
+    if (!editingMessage) {
+      if (rawCmd === '/poll') { handleSlashSelect('/poll'); return; }
+      if (rawCmd === '/ttt') { handleSlashSelect('/ttt'); return; }
+      if (rawCmd === '/c4') { handleSlashSelect('/c4'); return; }
+      if (rawCmd === '/memory') { handleSlashSelect('/memory'); return; }
+      if (rawCmd === '/word') { handleSlashSelect('/word'); return; }
+      if (rawCmd === '/tod') { handleSlashSelect('/tod'); return; }
+      if (rawCmd === '/rps') { handleSlashSelect('/rps'); return; }
+      if (rawCmd === '/doodle') { handleSlashSelect('/doodle'); return; }
+      if (rawCmd === '/ghost') { handleSlashSelect('/ghost'); return; }
+      if (['/confetti', '/hearts', '/lightning', '/fire'].includes(rawCmd)) {
+        handleSlashSelect(rawCmd);
+        return;
+      }
     }
 
     const text = editingMessage ? newMessage.trim() : resolveSlashCommandText(newMessage);
@@ -486,12 +1129,22 @@ const ChatBox = () => {
         }
       : null;
 
+    const activeFx = selectedEffect;
+    const activeGhost = ghostMode;
+
     setNewMessage('');
     saveDraft(selectedChat._id, '');
     setReplyingTo(null);
     setShowEmojiPicker(false);
+    setShowToolsTray(false);
+    setSelectedEffect(null);
+    setGhostMode(false);
     setError(null);
     clearTyping();
+
+    if (activeFx) {
+      triggerScreenEffect(activeFx);
+    }
 
     const tempId = Date.now().toString();
     const optimisticMsg = {
@@ -501,6 +1154,8 @@ const ChatBox = () => {
       senderName: user.username,
       senderAvatar: user.avatar,
       text,
+      ...(activeFx ? { effect: activeFx } : {}),
+      ...(activeGhost ? { ghostSeconds: 10 } : {}),
       ...(replyPayload ? { replyTo: replyPayload } : {}),
       createdAt: new Date().toISOString(),
       status: 'sending'
@@ -515,6 +1170,8 @@ const ChatBox = () => {
         senderName: user.username,
         senderAvatar: user.avatar,
         text,
+        ...(activeFx ? { effect: activeFx } : {}),
+        ...(activeGhost ? { ghostSeconds: 10 } : {}),
         ...(replyPayload ? { replyTo: replyPayload } : {}),
         createdAt: serverTimestamp(),
         status: 'sent'
@@ -524,7 +1181,7 @@ const ChatBox = () => {
       const convRef = doc(db, 'conversations', selectedChat._id);
       const convUpdate = {
         lastMessage: {
-          text,
+          text: activeGhost ? '👻 Secret message' : text,
           senderId: user._id,
           createdAt: serverTimestamp(),
           status: 'sent'
@@ -1070,27 +1727,6 @@ const ChatBox = () => {
     }
   };
 
-  if (!selectedChat) {
-    return (
-      <div className="h-full flex flex-col items-center justify-center text-center px-6 relative overflow-hidden group">
-        <div className="relative z-10 flex flex-col items-center max-w-sm">
-          <div className="w-32 h-32 bg-neo-text/5 rounded-full flex items-center justify-center mb-8 relative border border-neo-border shadow-2xl overflow-hidden p-6">
-            <div className="absolute inset-0 bg-neo-cyan/10 blur-3xl animate-pulse" />
-            <Logo className="w-full h-full text-neo-text drop-shadow-xl relative z-10" />
-          </div>
-          <h3 className="text-4xl font-black text-neo-text-dim mb-6 tracking-tighter uppercase">Cosmify</h3>
-          <p className="text-neo-text-dim text-sm leading-relaxed opacity-60 font-medium tracking-widest uppercase">
-            Enjoy cosmic level communication
-          </p>
-          <div className="mt-12 flex items-center gap-3 px-6 py-2 rounded-full bg-neo-surface border border-neo-border">
-            <div className="w-2 h-2 bg-neo-secondary rounded-full" />
-            <span className="text-[10px] font-bold text-neo-secondary uppercase tracking-[0.2em]">Verified Secure</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const wallpaperClass =
     wallpaper === 'auto'
       ? 'wallpaper-theme'
@@ -1106,6 +1742,62 @@ const ChatBox = () => {
       ? 'wallpaper-sunset'
       : '';
 
+  if (!selectedChat) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center px-6 relative bg-neo-bg overflow-hidden group">
+        {wallpaperClass && <div className={wallpaperClass} />}
+        <div className="relative z-10 flex flex-col items-center max-w-md">
+          <div className="w-28 h-28 bg-neo-surface/80 rounded-[32px] flex items-center justify-center mb-6 relative border border-neo-border shadow-2xl overflow-hidden p-5 rotate-3 group-hover:rotate-0 transition-transform duration-300">
+            <div className="absolute inset-0 bg-neo-primary/15 blur-2xl animate-pulse" />
+            <Logo className="w-full h-full text-neo-primary drop-shadow-xl relative z-10" />
+          </div>
+          <h3 className="text-4xl font-black italic text-neo-text mb-2 tracking-tight uppercase">Cosmify Arcade</h3>
+          <p className="text-neo-text-dim text-xs leading-relaxed font-semibold tracking-[0.2em] uppercase mb-6">
+            Chat · Play Live Games · Share Doodles &amp; Stories
+          </p>
+
+          <div className="grid grid-cols-2 gap-2.5 w-full mb-6 text-left">
+            {[
+              { icon: Gamepad2, title: '6 Live Games', desc: 'Connect 4, Memory, Word Duel, TTT, RPS & TOD' },
+              { icon: Palette, title: 'Hero Themes', desc: 'Pokémon, Ben 10, Doraemon, Shinchan & more' },
+              { icon: Paintbrush, title: 'Neon Doodles', desc: 'Draw freehand sketches directly in chat' },
+              { icon: Ghost, title: 'Ghost & FX', desc: 'Self-destruct secrets & screen confetti bursts' }
+            ].map((card) => {
+              const Icon = card.icon;
+              return (
+                <div
+                  key={card.title}
+                  className="p-3 rounded-2xl bg-neo-surface/80 backdrop-blur-md border border-neo-border"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon size={14} className="text-neo-primary" />
+                    <span className="text-xs font-bold text-neo-text">{card.title}</span>
+                  </div>
+                  <p className="text-[10px] text-neo-text-dim leading-snug">{card.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsThemeSelectorOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-neo-primary text-black text-xs font-black uppercase tracking-wider hover:opacity-90 transition-opacity shadow-lg shadow-neo-primary/25"
+          >
+            <Palette size={14} /> Explore Themes
+          </button>
+        </div>
+
+        <ThemeSelector
+          isOpen={isThemeSelectorOpen}
+          onClose={() => setIsThemeSelectorOpen(false)}
+          currentTheme={chatTheme}
+          onSelectTheme={handleSelectTheme}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-col relative bg-neo-bg overflow-x-hidden">
       {/* Wallpaper Pattern Overlay */}
@@ -1114,8 +1806,8 @@ const ChatBox = () => {
       {/* Group Info Drawer */}
       <GroupInfoDrawer isOpen={isGroupInfoOpen} onClose={() => setIsGroupInfoOpen(false)} />
 
-      {/* Header */}
-      <div className="h-[68px] md:h-[84px] px-4 md:px-6 py-2 flex items-center justify-between gap-2 z-30 border-b border-neo-border bg-neo-surface/95 backdrop-blur-xl">
+      {/* Floating Cosmic Glass Header */}
+      <div className="m-2 md:m-3 mb-0 h-[62px] md:h-[74px] px-3.5 md:px-5 py-2 flex items-center justify-between gap-2 z-30 rounded-2xl border border-neo-border bg-neo-surface/85 backdrop-blur-xl shadow-lg">
         <div
           onClick={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
           className="flex items-center gap-2 md:gap-4 flex-1 min-w-0 group cursor-pointer"
@@ -1173,6 +1865,11 @@ const ChatBox = () => {
               )}
               {!selectedChat?.isGroup && canShowStatus && otherUserStatus === 'online' && activeTypers.length === 0 && (
                 <div className="w-2 h-2 bg-neo-primary rounded-full flex-shrink-0" />
+              )}
+              {!selectedChat?.isGroup && otherParticipant?.mood && (
+                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-neo-primary/15 border border-neo-primary/30 text-[10px] font-bold text-neo-primary flex-shrink-0">
+                  {otherParticipant.mood}
+                </span>
               )}
             </div>
 
@@ -1237,6 +1934,22 @@ const ChatBox = () => {
               </button>
             </>
           )}
+          <button
+            type="button"
+            onClick={() => setIsGameModalOpen(true)}
+            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+            title="Cosmify Arcade Games"
+          >
+            <Gamepad2 size={18} className="md:w-[20px] md:h-[20px] opacity-85" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsThemeSelectorOpen(true)}
+            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+            title="Themes & Artwork"
+          >
+            <Palette size={18} className="md:w-[20px] md:h-[20px] opacity-85" />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1445,6 +2158,9 @@ const ChatBox = () => {
                     onForward={(msg) => setForwardTarget(msg)}
                     onReact={handleReactMessage}
                     onVotePoll={handleVotePoll}
+                    onGameMove={handleGameMove}
+                    onGhostExpire={handleGhostExpire}
+                    onTriggerEffect={triggerScreenEffect}
                     onDelete={handleDeleteMessage}
                     onScrollToMessage={scrollToMessageId}
                   />
@@ -1617,6 +2333,142 @@ const ChatBox = () => {
           </div>
         ) : (
           <form onSubmit={sendMessage} className="w-full relative group">
+            {/* Active Ghost / Screen FX Pills */}
+            {(ghostMode || selectedEffect) && (
+              <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
+                {ghostMode && (
+                  <button
+                    type="button"
+                    onClick={() => setGhostMode(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-pink/15 border border-neo-pink/40 text-neo-pink text-[11px] font-bold"
+                  >
+                    <Ghost size={12} /> Secret 10s Self-Destruct <X size={12} />
+                  </button>
+                )}
+                {selectedEffect && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEffect(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-primary/15 border border-neo-primary/40 text-neo-primary text-[11px] font-bold"
+                  >
+                    <Wand2 size={12} /> FX: {selectedEffect} <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Cosmic Tools & FX Popover */}
+            <AnimatePresence>
+              {showToolsTray && !isBlocked && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                  className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-2rem))] bg-neo-surface border border-neo-border rounded-3xl shadow-2xl p-3.5 space-y-3 z-40"
+                >
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                      Cosmic Actions
+                    </span>
+                    <button type="button" onClick={() => setShowToolsTray(false)} className="text-neo-text-dim hover:text-neo-text">
+                      <X size={14} />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setShowToolsTray(false); setIsDoodleModalOpen(true); }}
+                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                    >
+                      <Paintbrush size={16} className="text-neo-cyan" />
+                      <span className="text-[10px] font-bold text-neo-text">Doodle</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowToolsTray(false); setIsGameModalOpen(true); }}
+                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                    >
+                      <Gamepad2 size={16} className="text-neo-primary" />
+                      <span className="text-[10px] font-bold text-neo-text">Games</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowToolsTray(false); setIsPollModalOpen(true); }}
+                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                    >
+                      <BarChart2 size={16} className="text-amber-400" />
+                      <span className="text-[10px] font-bold text-neo-text">Poll</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setGhostMode((g) => !g); setShowToolsTray(false); textInputRef.current?.focus(); }}
+                      className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${
+                        ghostMode ? 'bg-neo-pink/15 border-neo-pink text-neo-pink' : 'bg-neo-bg/70 border-neo-border hover:border-neo-pink/50 text-neo-text'
+                      }`}
+                    >
+                      <Ghost size={16} className="text-neo-pink" />
+                      <span className="text-[10px] font-bold">Ghost 10s</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const wrapped = newMessage.trim() ? `||${newMessage.trim()}||` : '||spoiler||';
+                        handleTypingChange(wrapped);
+                        setShowToolsTray(false);
+                        textInputRef.current?.focus();
+                      }}
+                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                    >
+                      <EyeOff size={16} className="text-neo-purple" />
+                      <span className="text-[10px] font-bold text-neo-text">Spoiler</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { fileInputRef.current?.click(); setShowToolsTray(false); }}
+                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                    >
+                      <Paperclip size={16} className="text-emerald-400" />
+                      <span className="text-[10px] font-bold text-neo-text">Photo</span>
+                    </button>
+                  </div>
+
+                  {/* Send with Particle Effect */}
+                  <div className="pt-1 border-t border-neo-border">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-neo-text-dim mb-1.5">
+                      Screen FX on Send
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: 'confetti', label: '🎉 Confetti' },
+                        { id: 'hearts', label: '❤️ Hearts' },
+                        { id: 'lightning', label: '⚡ Spark' },
+                        { id: 'fire', label: '🔥 Fire' }
+                      ].map((fx) => (
+                        <button
+                          key={fx.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedEffect((prev) => (prev === fx.id ? null : fx.id));
+                            triggerScreenEffect(fx.id);
+                            setShowToolsTray(false);
+                            textInputRef.current?.focus();
+                          }}
+                          className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${
+                            selectedEffect === fx.id
+                              ? 'bg-neo-primary text-black border-neo-primary'
+                              : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
+                          }`}
+                        >
+                          {fx.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* Slash Command Palette */}
             <AnimatePresence>
               {newMessage.startsWith('/') && !editingMessage && !isBlocked && (
@@ -1712,8 +2564,20 @@ const ChatBox = () => {
                 <button
                   type="button"
                   disabled={isBlocked}
+                  onClick={() => {
+                    setShowEmojiPicker(false);
+                    setShowToolsTray((prev) => !prev);
+                  }}
+                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-neo-primary opacity-100' : 'opacity-70 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  title="Games, Doodle, Polls, Ghost & FX"
+                >
+                  <Plus className={`w-[18px] h-[18px] md:w-5 md:h-5 transition-transform ${showToolsTray ? 'rotate-45' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  disabled={isBlocked}
                   onClick={() => setIsPollModalOpen(true)}
-                  className={`neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Create Poll"
                 >
                   <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
@@ -1721,17 +2585,11 @@ const ChatBox = () => {
                 <button
                   type="button"
                   disabled={isBlocked}
-                  onClick={() => {
-                    const wrapped = newMessage.trim()
-                      ? `||${newMessage.trim()}||`
-                      : '||spoiler||';
-                    handleTypingChange(wrapped);
-                    textInputRef.current?.focus();
-                  }}
+                  onClick={() => setIsGameModalOpen(true)}
                   className={`hidden sm:inline-flex neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Wrap as Spoiler (||text||)"
+                  title="Play Mini-Game"
                 >
-                  <EyeOff className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                  <Gamepad2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </button>
               </div>
 
@@ -1812,6 +2670,23 @@ const ChatBox = () => {
         currentUserId={user?._id}
         onJumpToMessage={scrollToMessageId}
       />
+
+      {/* Doodle Sketch Pad Modal */}
+      <DoodleModal
+        isOpen={isDoodleModalOpen}
+        onClose={() => setIsDoodleModalOpen(false)}
+        onSendDoodle={handleSendDoodle}
+      />
+
+      {/* Mini-Games Picker Modal */}
+      <GameModal
+        isOpen={isGameModalOpen}
+        onClose={() => setIsGameModalOpen(false)}
+        onStartGame={handleStartGame}
+      />
+
+      {/* Full-Screen Particle FX Overlay */}
+      <EffectOverlay activeEffect={activeEffect} />
 
       {/* Same Wi-Fi / Hotspot Notice Before Calling */}
       <AnimatePresence>

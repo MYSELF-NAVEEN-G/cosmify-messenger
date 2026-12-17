@@ -14,9 +14,10 @@ import {
   getDoc,
   updateDoc
 } from 'firebase/firestore';
-import { Search, Plus, Phone, CheckCheck, Check, Clock, CheckCircle2, X, Users, Copy, MessageSquarePlus, Pin, BellOff, Archive } from 'lucide-react';
+import { Search, Plus, Phone, CheckCheck, Check, Clock, CheckCircle2, X, Users, Copy, MessageSquarePlus, Pin, BellOff, Archive, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
+import { moodPresets } from '../utils/themes';
 
 const formatChatTime = (ts) => {
   if (!ts) return '';
@@ -43,7 +44,7 @@ const formatChatTime = (ts) => {
 };
 
 const ChatList = () => {
-  const { chats, setChats, setSelectedChat, selectedChat, user } = useChat();
+  const { chats, setChats, setSelectedChat, selectedChat, user, updateSettings } = useChat();
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups' | 'archived'
   const [searchResults, setSearchResults] = useState([]);
@@ -51,6 +52,7 @@ const ChatList = () => {
   const [copiedId, setCopiedId] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [storyModal, setStoryModal] = useState({ open: false, mode: 'view', index: 0 });
+  const [showMoodPicker, setShowMoodPicker] = useState(false);
   const [draftTick, setDraftTick] = useState(0);
 
   useEffect(() => {
@@ -574,6 +576,14 @@ const ChatList = () => {
                                 ? chat.groupName
                                 : (other?.username || (other?.phone ? `ID: ${other.phone}` : 'Unknown User'))}
                             </span>
+                            {!chat.isGroup && other?.mood && (
+                              <span
+                                title={other.mood}
+                                className="px-1.5 py-0.5 rounded-full bg-neo-primary/15 text-[10px] font-bold text-neo-primary flex-shrink-0"
+                              >
+                                {other.mood}
+                              </span>
+                            )}
                           </h4>
                         )}
                       </div>
@@ -643,22 +653,71 @@ const ChatList = () => {
         </AnimatePresence>
       </div>
 
-      {/* Own ID Footer Bar */}
+      {/* Own ID & Live Vibe Footer Bar */}
       {user?.phone && (
-        <div className="px-4 py-2.5 border-t border-neo-border bg-neo-surface/80 flex items-center justify-between">
+        <div className="relative px-4 py-2.5 border-t border-neo-border bg-neo-surface/80 flex items-center justify-between gap-2">
+          <AnimatePresence>
+            {showMoodPicker && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                className="absolute bottom-full left-3 right-3 mb-2 p-2.5 rounded-2xl bg-neo-surface border border-neo-border shadow-2xl z-40 flex flex-wrap gap-1.5"
+              >
+                {moodPresets.map((m) => {
+                  const value = m.emoji ? `${m.emoji} ${m.label}` : '';
+                  const isActive = (user?.mood || '') === value;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        updateSettings({ mood: value });
+                        setShowMoodPicker(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
+                        isActive
+                          ? 'bg-neo-primary text-black border-neo-primary'
+                          : 'bg-neo-bg/70 text-neo-text border-neo-border hover:border-neo-primary/50'
+                      }`}
+                    >
+                      {m.emoji ? `${m.emoji} ${m.label}` : m.label}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">My ID:</span>
-            <span className="text-xs font-mono font-bold text-neo-primary tracking-widest truncate">{user.phone}</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">ID:</span>
+            <span className="text-xs font-mono font-bold text-neo-primary tracking-wider truncate">{user.phone}</span>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyMyId}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neo-text/5 hover:bg-neo-primary/15 text-[10px] font-bold uppercase tracking-wider text-neo-text-dim hover:text-neo-primary transition-colors"
-            title="Copy your 10-digit Cosmify ID"
-          >
-            {copiedId ? <Check size={12} className="text-neo-primary" /> : <Copy size={12} />}
-            <span>{copiedId ? 'Copied' : 'Copy'}</span>
-          </button>
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowMoodPicker((prev) => !prev)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors ${
+                user?.mood
+                  ? 'bg-neo-primary/15 border-neo-primary/40 text-neo-primary'
+                  : 'bg-neo-text/5 border-transparent text-neo-text-dim hover:text-neo-text'
+              }`}
+              title="Set your live Vibe badge"
+            >
+              {!user?.mood && <Sparkles size={11} />}
+              <span className="truncate max-w-[95px]">{user?.mood || 'Set Vibe'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyMyId}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-neo-text/5 hover:bg-neo-primary/15 text-[10px] font-bold uppercase tracking-wider text-neo-text-dim hover:text-neo-primary transition-colors"
+              title="Copy your 10-digit Cosmify ID"
+            >
+              {copiedId ? <Check size={12} className="text-neo-primary" /> : <Copy size={12} />}
+              <span>{copiedId ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
         </div>
       )}
       <StoryModal
