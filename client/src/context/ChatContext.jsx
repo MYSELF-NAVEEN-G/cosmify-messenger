@@ -35,6 +35,7 @@ export const ChatProvider = ({ children }) => {
   const [selectedChat, setSelectedChat] = useState(null);
   const [chats, setChats] = useState([]);
   const [notification, setNotification] = useState([]);
+  const [authError, setAuthError] = useState('');
 
   const selectedChatIdRef = useRef(null);
   const prevLastMsgMapRef = useRef(null);
@@ -62,6 +63,7 @@ export const ChatProvider = ({ children }) => {
         await getRedirectResult(auth);
       } catch (err) {
         console.error("Auth redirect error:", err);
+        setAuthError(err?.code ? `Sign-in failed (${err.code}).` : 'Redirect sign-in failed.');
       }
 
       unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
@@ -72,27 +74,38 @@ export const ChatProvider = ({ children }) => {
 
         if (firebaseUser) {
           const userRef = doc(db, 'users', firebaseUser.uid);
+          const isPasswordProvider = firebaseUser.providerData?.some(p => p.providerId === 'password')
+            && !firebaseUser.providerData?.some(p => p.providerId !== 'password');
 
           unsubUser = onSnapshot(userRef, (docSnap) => {
             if (docSnap.exists()) {
               const userData = docSnap.data();
+              const needsEmailVerification = isPasswordProvider && !firebaseUser.emailVerified && !userData.phone;
               setUser({
                 ...firebaseUser,
                 ...userData,
                 _id: firebaseUser.uid,
-                profileComplete: !!userData.phone
+                profileComplete: !!userData.phone,
+                needsEmailVerification
               });
             } else {
+              const needsEmailVerification = isPasswordProvider && !firebaseUser.emailVerified;
               setUser({
                 ...firebaseUser,
                 _id: firebaseUser.uid,
-                profileComplete: false
+                profileComplete: false,
+                needsEmailVerification
               });
             }
             setLoading(false);
           }, (error) => {
             console.error("User listener error:", error);
-            setUser({ ...firebaseUser, _id: firebaseUser.uid, profileComplete: false });
+            setUser({
+              ...firebaseUser,
+              _id: firebaseUser.uid,
+              profileComplete: false,
+              needsEmailVerification: isPasswordProvider && !firebaseUser.emailVerified
+            });
             setLoading(false);
           });
         } else {
@@ -242,6 +255,23 @@ export const ChatProvider = ({ children }) => {
     setNotification(prev => prev.filter(n => n.id !== id));
   }, []);
 
+  const refreshAuthUser = useCallback(async () => {
+    if (!auth?.currentUser) return false;
+    await auth.currentUser.reload();
+    const fresh = auth.currentUser;
+    const isPasswordProvider = fresh.providerData?.some(p => p.providerId === 'password')
+      && !fresh.providerData?.some(p => p.providerId !== 'password');
+    setUser(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        emailVerified: fresh.emailVerified,
+        needsEmailVerification: isPasswordProvider && !fresh.emailVerified && !prev.phone
+      };
+    });
+    return fresh.emailVerified;
+  }, []);
+
   const updateSettings = useCallback(async (settings) => {
     if (!user?._id || !db) return;
     setUser(prev => ({ ...prev, ...settings }));
@@ -281,6 +311,9 @@ export const ChatProvider = ({ children }) => {
         notification,
         setNotification,
         dismissNotification,
+        authError,
+        setAuthError,
+        refreshAuthUser,
         updateSettings,
         logout
       }}

@@ -2,35 +2,119 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChat } from '../context/ChatContext';
 import { auth, googleProvider, appleProvider } from '../firebase';
-import { signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import {
+    signInWithPopup,
+    signInWithRedirect,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    sendEmailVerification,
+    sendSignInLinkToEmail,
+    isSignInWithEmailLink,
+    signInWithEmailLink,
+    sendPasswordResetEmail
+} from 'firebase/auth';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Smartphone, Laptop, Monitor, Zap, Palette, Users, User, Globe, ChevronDown } from 'lucide-react';
+import { Smartphone, Laptop, Monitor, Zap, Palette, Users, User, Globe, ChevronDown, MailCheck, RefreshCw, LogOut } from 'lucide-react';
 import Logo from '../components/Logo';
+
+const EMAIL_LINK_STORAGE_KEY = 'cosmify_email_for_signin';
 
 const Login = () => {
     const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(false);
-    const [authMode, setAuthMode] = useState('social'); // 'social' or 'email'
+    const [authMode, setAuthMode] = useState('social'); // 'social' | 'email'
+    const [emailMethod, setEmailMethod] = useState('password'); // 'password' | 'link'
     const [isSignup, setIsSignup] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [linkSentTo, setLinkSentTo] = useState('');
+    const [resendCooldown, setResendCooldown] = useState(0);
 
-    const { user } = useChat();
+    const { user, authError, setAuthError, refreshAuthUser, logout } = useChat();
     const navigate = useNavigate();
 
     useEffect(() => {
-        if (user) {
+        if (authError) {
+            setError(authError);
+            setAuthError('');
+        }
+    }, [authError, setAuthError]);
+
+    // Countdown timer for resend verification button
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setInterval(() => {
+            setResendCooldown(prev => Math.max(0, prev - 1));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [resendCooldown]);
+
+    // Complete passwordless email-link sign-in if the user clicked the link in their inbox
+    useEffect(() => {
+        if (!auth || !isSignInWithEmailLink(auth, window.location.href)) return;
+
+        let storedEmail = '';
+        try {
+            storedEmail = window.localStorage.getItem(EMAIL_LINK_STORAGE_KEY) || '';
+        } catch {
+            storedEmail = '';
+        }
+
+        const emailToUse = storedEmail || window.prompt('Confirm your email address to complete verification:');
+        if (!emailToUse) return;
+
+        setLoading(true);
+        signInWithEmailLink(auth, emailToUse.trim(), window.location.href)
+            .then(() => {
+                try {
+                    window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+                } catch {
+                    // ignore storage errors
+                }
+                window.history.replaceState({}, document.title, '/login');
+            })
+            .catch((err) => {
+                console.error('Email link sign-in failed:', err);
+                setError(
+                    err?.code === 'auth/invalid-action-code'
+                        ? 'This verification link is invalid or has already expired. Please request a new one.'
+                        : `Email verification failed (${err?.code || err?.message}).`
+                );
+            })
+            .finally(() => setLoading(false));
+    }, []);
+
+    useEffect(() => {
+        if (user && !user.needsEmailVerification) {
             if (user.profileComplete) navigate('/chat');
             else navigate('/profile-setup');
         }
     }, [user, navigate]);
 
+    const formatSocialAuthError = (err, provider) => {
+        const providerName = provider === appleProvider ? 'Apple' : 'Google';
+        switch (err?.code) {
+            case 'auth/operation-not-allowed':
+                return `${providerName} Sign-In is not enabled in Firebase Console (Authentication → Sign-in method).`;
+            case 'auth/unauthorized-domain':
+                return `${providerName} Sign-In is blocked on this host (${window.location.hostname}). Use localhost, HTTPS, or Email login.`;
+            case 'auth/account-exists-with-different-credential':
+                return 'An account already exists with this email using a different sign-in method (try Email login).';
+            case 'auth/popup-closed-by-user':
+                return 'Sign-in popup was closed. Please try again.';
+            case 'auth/network-request-failed':
+                return 'Network error while contacting Firebase Auth. Check your internet connection.';
+            case 'auth/invalid-credential':
+                return `${providerName} credentials could not be verified. Check Firebase ${providerName} provider settings.`;
+            default:
+                return `${providerName} Sign-In failed (${err?.code || err?.message || 'unknown error'}).`;
+        }
+    };
+
     const handleSocialLogin = async (provider) => {
         setError('');
         setLoading(true);
-        if (provider === googleProvider) {
-            provider.setCustomParameters({ prompt: 'select_account' });
-        }
         try {
             await signInWithPopup(auth, provider);
         } catch (err) {
@@ -39,15 +123,12 @@ const Login = () => {
                     await signInWithRedirect(auth, provider);
                 } catch (redirErr) {
                     console.error("Redirect failed:", redirErr);
-                    setError('Sign in failed. Please check your browser settings.');
+                    setError(formatSocialAuthError(redirErr, provider));
                     setLoading(false);
                 }
-            } else if (err.code === 'auth/popup-closed-by-user') {
-                setError('Sign-in popup was closed. Please try again.');
-                setLoading(false);
             } else {
                 console.error("Authentication error:", err);
-                setError('Failed to sign in. Please try again.');
+                setError(formatSocialAuthError(err, provider));
                 setLoading(false);
             }
         }
@@ -56,15 +137,61 @@ const Login = () => {
     const handleEmailAuth = async (e) => {
         e.preventDefault();
         setError('');
+        setNotice('');
+
+        const cleanEmail = email.trim();
+        if (!cleanEmail) return setError('Please enter your email address.');
+
+        if (emailMethod === 'link') {
+            setLoading(true);
+            try {
+                await sendSignInLinkToEmail(auth, cleanEmail, {
+                    url: `${window.location.origin}/login`,
+                    handleCodeInApp: true
+                });
+                try {
+                    window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, cleanEmail);
+                } catch {
+                    // ignore storage errors
+                }
+                setLinkSentTo(cleanEmail);
+                setResendCooldown(60);
+                setNotice(`Verification sign-in link sent to ${cleanEmail}. Check your inbox & spam folder.`);
+            } catch (err) {
+                console.error('Send email link failed:', err);
+                if (err?.code === 'auth/operation-not-allowed') {
+                    setError("Enable 'Email link (passwordless sign-in)' in Firebase Console → Authentication → Sign-in method → Email/Password, or use the Password tab.");
+                } else if (err?.code === 'auth/invalid-email') {
+                    setError('Please enter a valid email address.');
+                } else {
+                    setError(`Could not send link (${err?.code || err?.message}).`);
+                }
+            } finally {
+                setLoading(false);
+            }
+            return;
+        }
+
         if (password.length < 6) {
             return setError('Password must be at least 6 characters.');
         }
+
         setLoading(true);
         try {
             if (isSignup) {
-                await createUserWithEmailAndPassword(auth, email.trim(), password);
+                const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+                try {
+                    await sendEmailVerification(cred.user);
+                    setResendCooldown(60);
+                    setNotice(`Verification link sent to ${cleanEmail}. Click it in your inbox to activate your account.`);
+                } catch (verErr) {
+                    console.error('Verification email send error:', verErr);
+                }
             } else {
-                await signInWithEmailAndPassword(auth, email.trim(), password);
+                const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+                if (!cred.user.emailVerified) {
+                    setNotice(`Please verify ${cleanEmail} using the link sent to your inbox.`);
+                }
             }
         } catch (err) {
             console.error("Email auth error:", err);
@@ -76,6 +203,62 @@ const Login = () => {
             if (err.code === 'auth/email-already-in-use') msg = 'Email already in use. Please login.';
             if (err.code === 'auth/weak-password') msg = 'Password should be at least 6 characters.';
             setError(msg);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleResendVerification = async () => {
+        if (!auth.currentUser || resendCooldown > 0) return;
+        setError('');
+        setNotice('');
+        setLoading(true);
+        try {
+            await sendEmailVerification(auth.currentUser);
+            setResendCooldown(60);
+            setNotice(`Verification link resent to ${auth.currentUser.email}. Check your inbox and spam folder.`);
+        } catch (err) {
+            console.error('Resend verification error:', err);
+            setError(err?.code === 'auth/too-many-requests'
+                ? 'Too many requests. Please wait a minute before resending.'
+                : 'Could not resend verification email.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleCheckVerified = async () => {
+        setError('');
+        setNotice('');
+        setLoading(true);
+        try {
+            const verified = await refreshAuthUser();
+            if (!verified) {
+                setError('Email is not verified yet. Please click the verification link in your inbox first.');
+            }
+        } catch (err) {
+            console.error('Verification check failed:', err);
+            setError('Could not verify status. Please try again.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleForgotPassword = async () => {
+        setError('');
+        setNotice('');
+        const cleanEmail = email.trim();
+        if (!cleanEmail) {
+            return setError('Enter your email address first to reset your password.');
+        }
+        setLoading(true);
+        try {
+            await sendPasswordResetEmail(auth, cleanEmail);
+            setNotice(`Password reset email sent to ${cleanEmail}.`);
+        } catch (err) {
+            console.error('Password reset error:', err);
+            setError(err?.code === 'auth/invalid-email' ? 'Enter a valid email address.' : 'Could not send reset email.');
+        } finally {
             setLoading(false);
         }
     };
@@ -128,8 +311,70 @@ const Login = () => {
                         </motion.div>
                     )}
 
+                    {notice && (
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.9 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            className="w-full bg-neo-primary/10 border border-neo-primary/30 text-neo-primary px-4 py-3 rounded-xl mb-6 text-[11px] font-bold tracking-wider text-center"
+                        >
+                            {notice}
+                        </motion.div>
+                    )}
+
                     <AnimatePresence mode="wait">
-                        {authMode === 'social' ? (
+                        {user?.needsEmailVerification ? (
+                            <motion.div
+                                key="verify-gate"
+                                initial={{ opacity: 0, scale: 0.95 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={{ opacity: 0, scale: 0.95 }}
+                                className="w-full space-y-5 text-center"
+                            >
+                                <div className="w-16 h-16 mx-auto rounded-full bg-neo-primary/15 border border-neo-primary/30 flex items-center justify-center text-neo-primary">
+                                    <MailCheck size={28} />
+                                </div>
+                                <div className="space-y-2">
+                                    <h2 className="text-lg font-black uppercase tracking-wider text-white">Verify Your Email</h2>
+                                    <p className="text-xs text-white/60 leading-relaxed">
+                                        We sent a verification link to{' '}
+                                        <span className="text-neo-primary font-bold">{user.email}</span>.
+                                        Open your inbox (or spam folder) and click the link to prove this email is real.
+                                    </p>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={handleCheckVerified}
+                                    disabled={loading}
+                                    className="w-full py-4 bg-neo-primary text-black font-black text-[11px] uppercase tracking-[0.2em] rounded-2xl hover:bg-white transition-all shadow-[0_0_30px_rgba(0,255,153,0.2)] disabled:opacity-50"
+                                >
+                                    {loading ? 'CHECKING...' : "I'VE VERIFIED — CONTINUE"}
+                                </button>
+
+                                <div className="flex items-center justify-between gap-3 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleResendVerification}
+                                        disabled={loading || resendCooldown > 0}
+                                        className="flex-1 py-3 rounded-xl bg-white/5 border border-white/10 text-white/70 hover:text-white text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 disabled:opacity-40"
+                                    >
+                                        <RefreshCw size={13} />
+                                        {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend Email'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            setNotice('');
+                                            setError('');
+                                            await logout();
+                                        }}
+                                        className="flex-1 py-3 rounded-xl bg-white/5 border border-white/10 text-neo-pink/80 hover:text-neo-pink text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-1.5"
+                                    >
+                                        <LogOut size={13} /> Change Email
+                                    </button>
+                                </div>
+                            </motion.div>
+                        ) : authMode === 'social' ? (
                             <motion.div
                                 key="social"
                                 initial={{ opacity: 0, x: -20 }}
@@ -169,7 +414,7 @@ const Login = () => {
                                 </div>
 
                                 <button
-                                    onClick={() => { setError(''); setAuthMode('email'); }}
+                                    onClick={() => { setError(''); setNotice(''); setAuthMode('email'); }}
                                     className="w-full py-4 text-white/40 hover:text-white text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-2 group"
                                 >
                                     <span className="group-hover:scale-110 transition-transform"><Globe size={14} /></span>
@@ -185,6 +430,28 @@ const Login = () => {
                                 onSubmit={handleEmailAuth}
                                 className="w-full space-y-5"
                             >
+                                {/* Email Method Switcher */}
+                                <div className="grid grid-cols-2 p-1 rounded-2xl bg-white/5 border border-white/10">
+                                    <button
+                                        type="button"
+                                        onClick={() => { setError(''); setNotice(''); setEmailMethod('password'); }}
+                                        className={`py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                            emailMethod === 'password' ? 'bg-neo-primary text-black' : 'text-white/50 hover:text-white'
+                                        }`}
+                                    >
+                                        Password
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setError(''); setNotice(''); setEmailMethod('link'); }}
+                                        className={`py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                            emailMethod === 'link' ? 'bg-neo-primary text-black' : 'text-white/50 hover:text-white'
+                                        }`}
+                                    >
+                                        Email Link
+                                    </button>
+                                </div>
+
                                 <div className="space-y-4">
                                     <input
                                         type="email"
@@ -194,36 +461,55 @@ const Login = () => {
                                         required
                                         className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20"
                                     />
-                                    <input
-                                        type="password"
-                                        placeholder="PASSWORD"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        required
-                                        className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20"
-                                    />
+                                    {emailMethod === 'password' && (
+                                        <input
+                                            type="password"
+                                            placeholder="PASSWORD"
+                                            value={password}
+                                            onChange={(e) => setPassword(e.target.value)}
+                                            required
+                                            className="w-full bg-white/5 border border-white/10 focus:border-neo-primary/50 rounded-2xl px-6 py-4 text-white text-[11px] font-bold tracking-widest outline-none transition-all placeholder:text-white/20"
+                                        />
+                                    )}
                                 </div>
 
                                 <button
                                     type="submit"
-                                    disabled={loading}
+                                    disabled={loading || (emailMethod === 'link' && resendCooldown > 0 && linkSentTo === email.trim())}
                                     className="w-full py-4 bg-neo-primary text-black font-black text-[11px] uppercase tracking-[0.2em] rounded-2xl hover:bg-white transition-all shadow-[0_0_30px_rgba(0,255,153,0.2)] disabled:opacity-50"
                                 >
-                                    {loading ? 'PROCESSING...' : (isSignup ? 'CREATE ACCOUNT' : 'AUTHENTICATE')}
+                                    {loading
+                                        ? 'PROCESSING...'
+                                        : emailMethod === 'link'
+                                        ? (resendCooldown > 0 && linkSentTo === email.trim() ? `LINK SENT (${resendCooldown}s)` : 'SEND VERIFICATION LINK')
+                                        : (isSignup ? 'SIGN UP & VERIFY EMAIL' : 'AUTHENTICATE')}
                                 </button>
 
-                                <div className="flex flex-col items-center gap-4 mt-6">
+                                <div className="flex flex-col items-center gap-3 mt-4">
+                                    {emailMethod === 'password' && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => { setError(''); setNotice(''); setIsSignup(!isSignup); }}
+                                                className="text-white/50 hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors"
+                                            >
+                                                {isSignup ? "ALREADY HAVE AN ACCOUNT? LOGIN" : "NEED AN ACCOUNT? SIGN UP"}
+                                            </button>
+                                            {!isSignup && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleForgotPassword}
+                                                    className="text-white/35 hover:text-neo-primary text-[9px] font-bold uppercase tracking-widest transition-colors"
+                                                >
+                                                    Forgot Password?
+                                                </button>
+                                            )}
+                                        </>
+                                    )}
                                     <button
                                         type="button"
-                                        onClick={() => { setError(''); setIsSignup(!isSignup); }}
-                                        className="text-white/40 hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors"
-                                    >
-                                        {isSignup ? "ALREADY HAVE AN ACCOUNT? LOGIN" : "NEED AN ACCOUNT? SIGN UP"}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => { setError(''); setAuthMode('social'); }}
-                                        className="text-neo-primary hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors flex items-center gap-2"
+                                        onClick={() => { setError(''); setNotice(''); setAuthMode('social'); }}
+                                        className="text-neo-primary hover:text-white text-[9px] font-black uppercase tracking-widest transition-colors flex items-center gap-2 pt-1"
                                     >
                                         <ChevronDown size={14} className="rotate-90" /> BACK TO SOCIAL
                                     </button>

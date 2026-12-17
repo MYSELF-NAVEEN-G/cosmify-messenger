@@ -40,21 +40,44 @@ const App = () => {
         <Routes>
           <Route
             path="/login"
-            element={!user ? <Login /> : (user.profileComplete ? <Navigate to="/chat" /> : <Navigate to="/profile-setup" />)}
+            element={
+              !user || user.needsEmailVerification
+                ? <Login />
+                : (user.profileComplete ? <Navigate to="/chat" /> : <Navigate to="/profile-setup" />)
+            }
           />
           <Route path="/signup" element={<Navigate to="/login" />} />
 
           <Route
             path="/profile-setup"
-            element={user ? (user.profileComplete ? <Navigate to="/chat" /> : <ProfileSetup />) : <Navigate to="/login" />}
+            element={
+              !user || user.needsEmailVerification
+                ? <Navigate to="/login" />
+                : (user.profileComplete ? <Navigate to="/chat" /> : <ProfileSetup />)
+            }
           />
 
           <Route
             path="/chat"
-            element={user ? (user.profileComplete ? <ChatPage /> : <Navigate to="/profile-setup" />) : <Navigate to="/login" />}
+            element={
+              !user || user.needsEmailVerification
+                ? <Navigate to="/login" />
+                : (user.profileComplete ? <ChatPage /> : <Navigate to="/profile-setup" />)
+            }
           />
 
-          <Route path="*" element={<Navigate to={user ? (user.profileComplete ? "/chat" : "/profile-setup") : "/login"} />} />
+          <Route
+            path="*"
+            element={
+              <Navigate
+                to={
+                  !user || user.needsEmailVerification
+                    ? "/login"
+                    : (user.profileComplete ? "/chat" : "/profile-setup")
+                }
+              />
+            }
+          />
         </Routes>
       </div>
     </div>

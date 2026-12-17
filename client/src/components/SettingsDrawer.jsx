@@ -34,7 +34,6 @@ import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
 import { themes, wallpapers, nameColors } from '../utils/themes';
-import UPIPaymentModal from './UPIPaymentModal';
 import { isNumberUnique } from '../utils/NumberGenerator';
 
 const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement }) => (
@@ -71,7 +70,6 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const [avatarError, setAvatarError] = useState('');
   const [canInstall, setCanInstall] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
   const [showNameColorPicker, setShowNameColorPicker] = useState(false);
@@ -195,19 +193,6 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
     e.target.value = '';
   };
 
-  const handlePaymentSuccess = async (paymentData) => {
-    if (!user?._id) return;
-    try {
-      await updateDoc(doc(db, 'users', user._id), {
-        isPremium: true,
-        paymentUTR: paymentData.utr
-      });
-      setIsPaymentModalOpen(false);
-    } catch (err) {
-      console.error("Payment confirmation failed:", err);
-    }
-  };
-
   const handleInstallApp = async () => {
     const promptEvent = window.deferredPrompt;
     if (!promptEvent) return;
@@ -277,7 +262,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const mainMenuItems = [
     { id: 'account', icon: Key, title: 'Account', description: 'Security notifications, permanent identity' },
     { id: 'privacy', icon: Lock, title: 'Privacy', description: 'Block contacts, disappearing messages, last seen' },
-    { id: 'features', icon: Users, title: 'Features', description: 'Blue identity, sync status, encryption' },
+    { id: 'features', icon: Users, title: 'Features', description: 'Identity status, live sync, encryption' },
     { id: 'chats', icon: MessageSquare, title: 'Chats', description: 'Theme, wallpapers, name color, sounds' }
   ].filter(item => {
     const q = settingsQuery.trim().toLowerCase();
@@ -1020,23 +1005,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                           {user?.isPremium ? 'BLUE NAME IDENTITY' : 'STANDARD FREQUENCY'}
                         </span>
                       </div>
-                      {!user?.isPremium && (
-                        <button
-                          type="button"
-                          onClick={() => setIsPaymentModalOpen(true)}
-                          className="relative z-10 px-4 py-2.5 bg-neo-primary text-black text-[10px] font-black uppercase tracking-widest rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-neo-primary/20"
-                        >
-                          Get Blue Name
-                        </button>
-                      )}
                     </div>
-                    {!user?.isPremium && (
-                      <div className="mt-4 p-3 bg-neo-pink/10 border border-neo-pink/20 rounded-xl">
-                        <p className="text-[9px] text-neo-pink font-black uppercase tracking-widest leading-relaxed">
-                          ₹200 One-time. WARNING: Illegal or forging compulsory ban.
-                        </p>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -1106,14 +1075,6 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
           updateSettings({ defaultTheme: id });
           setIsThemeModalOpen(false);
         }}
-      />
-
-      <UPIPaymentModal
-        isOpen={isPaymentModalOpen}
-        onClose={() => setIsPaymentModalOpen(false)}
-        onSuccess={handlePaymentSuccess}
-        amount={200}
-        displayName={user?.username}
       />
     </motion.div>
   );

@@ -31,7 +31,10 @@ if (isFirebaseConfigured) {
   auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(console.error);
   googleProvider = new GoogleAuthProvider();
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
   appleProvider = new OAuthProvider('apple.com');
+  appleProvider.addScope('email');
+  appleProvider.addScope('name');
   db = getFirestore(app);
   storage = getStorage(app);
 }
