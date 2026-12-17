@@ -8,6 +8,11 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  server: {
+    watch: {
+      ignored: ['**/public/stickers/**']
+    }
+  },
   build: {
     rollupOptions: {
       output: {

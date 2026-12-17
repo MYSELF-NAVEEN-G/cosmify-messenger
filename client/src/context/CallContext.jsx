@@ -19,18 +19,90 @@ const CallContext = createContext();
 // eslint-disable-next-line react-refresh/only-export-components
 export const useCall = () => useContext(CallContext);
 
-const RTC_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' }
-  ]
+const BASE_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' }
+];
+
+let cachedTurnServers = null;
+let cachedTurnExpiry = 0;
+
+const getStaticTurnServers = () => {
+  const rawUrls = import.meta.env.VITE_TURN_URLS;
+  const username = import.meta.env.VITE_TURN_USERNAME;
+  const credential = import.meta.env.VITE_TURN_CREDENTIAL;
+  if (!rawUrls) return [];
+  const urls = rawUrls.split(',').map((u) => u.trim()).filter(Boolean);
+  if (urls.length === 0) return [];
+  return [{ urls, ...(username ? { username } : {}), ...(credential ? { credential } : {}) }];
+};
+
+const fetchIceServers = async () => {
+  const staticTurn = getStaticTurnServers();
+  const meteredDomain = import.meta.env.VITE_METERED_DOMAIN;
+  const meteredKey = import.meta.env.VITE_METERED_API_KEY;
+
+  if (meteredDomain && meteredKey) {
+    if (cachedTurnServers && Date.now() < cachedTurnExpiry) {
+      return [...BASE_ICE_SERVERS, ...staticTurn, ...cachedTurnServers];
+    }
+    try {
+      const res = await fetch(
+        `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`
+      );
+      if (res.ok) {
+        const servers = await res.json();
+        if (Array.isArray(servers) && servers.length > 0) {
+          cachedTurnServers = servers;
+          cachedTurnExpiry = Date.now() + 5 * 60 * 1000;
+          return [...BASE_ICE_SERVERS, ...staticTurn, ...servers];
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch Metered TURN servers:', err);
+    }
+  }
+
+  return [...BASE_ICE_SERVERS, ...staticTurn];
+};
+
+const hasTurnConfigured = () =>
+  Boolean(
+    import.meta.env.VITE_TURN_URLS ||
+    (import.meta.env.VITE_METERED_DOMAIN && import.meta.env.VITE_METERED_API_KEY)
+  );
+
+const AUDIO_CONSTRAINTS = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true
 };
 
 const formatCallDuration = (secs) => {
   const m = Math.floor(secs / 60);
   const s = secs % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+const getUserMediaSafe = async (wantVideo) => {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Camera & mic require HTTPS (or enable chrome://flags/#unsafely-treat-insecure-origin-as-secure for this IP).');
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: AUDIO_CONSTRAINTS,
+      video: wantVideo ? { facingMode: 'user' } : false
+    });
+  } catch (err) {
+    // Fallback to audio-only if camera is busy or unavailable
+    if (wantVideo && ['NotReadableError', 'OverconstrainedError', 'NotFoundError'].includes(err?.name)) {
+      return await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
+    }
+    throw err;
+  }
 };
 
 export const CallProvider = ({ children }) => {
@@ -41,6 +113,7 @@ export const CallProvider = ({ children }) => {
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [iceState, setIceState] = useState('new');
 
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -52,10 +125,15 @@ export const CallProvider = ({ children }) => {
   const activeCallRef = useRef(null);
   const durationRef = useRef(0);
   const handledCallIdsRef = useRef(new Set());
+  const isMutedRef = useRef(false);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
   }, [activeCall]);
+
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+  }, [isMuted]);
 
   const stopRingtone = useCallback(() => {
     if (ringtoneIntervalRef.current) {
@@ -108,11 +186,15 @@ export const CallProvider = ({ children }) => {
     if (pcRef.current) {
       pcRef.current.ontrack = null;
       pcRef.current.onicecandidate = null;
+      pcRef.current.oniceconnectionstatechange = null;
       pcRef.current.close();
       pcRef.current = null;
     }
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(t => t.stop());
+      localStreamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
       localStreamRef.current = null;
     }
 
@@ -122,6 +204,7 @@ export const CallProvider = ({ children }) => {
     setIsMuted(false);
     setIsCameraOff(false);
     setCallDuration(0);
+    setIceState('new');
     durationRef.current = 0;
 
     if (clearStateDelay > 0) {
@@ -184,6 +267,75 @@ export const CallProvider = ({ children }) => {
     }
   }, []);
 
+  // Attach automatic microphone track recovery if OS/browser revokes or ends the mic track mid-call
+  const attachMicRecovery = useCallback((stream, pc) => {
+    const audioTrack = stream.getAudioTracks()[0];
+    if (!audioTrack) return;
+
+    audioTrack.onended = async () => {
+      if (!pcRef.current || pcRef.current !== pc || !activeCallRef.current) return;
+      console.warn('Microphone track ended unexpectedly, attempting recovery...');
+      try {
+        const fresh = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
+        const newTrack = fresh.getAudioTracks()[0];
+        if (!newTrack) return;
+
+        newTrack.enabled = !isMutedRef.current;
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+        if (sender) {
+          await sender.replaceTrack(newTrack);
+        }
+        if (localStreamRef.current) {
+          localStreamRef.current.removeTrack(audioTrack);
+          localStreamRef.current.addTrack(newTrack);
+          setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+        }
+        attachMicRecovery(new MediaStream([newTrack]), pc);
+      } catch (err) {
+        console.error('Failed to recover microphone:', err);
+      }
+    };
+  }, []);
+
+  const setupPeerConnection = useCallback((stream, iceServers = BASE_ICE_SERVERS) => {
+    const pc = new RTCPeerConnection({
+      iceServers,
+      iceCandidatePoolSize: 10
+    });
+    pcRef.current = pc;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    attachMicRecovery(stream, pc);
+
+    const remote = new MediaStream();
+    pc.ontrack = (event) => {
+      const incomingTracks = event.streams?.[0]?.getTracks()?.length
+        ? event.streams[0].getTracks()
+        : [event.track];
+
+      let added = false;
+      incomingTracks.forEach((track) => {
+        if (track && !remote.getTracks().some((t) => t.id === track.id)) {
+          remote.addTrack(track);
+          added = true;
+        }
+      });
+      if (added || remote.getTracks().length > 0) {
+        setRemoteStream(new MediaStream(remote.getTracks()));
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      const state = pc.iceConnectionState;
+      setIceState(state);
+      if (state === 'disconnected' && typeof pc.restartIce === 'function') {
+        pc.restartIce();
+      }
+    };
+
+    return pc;
+  }, [attachMicRecovery]);
+
   // Listen for incoming calls via conversations the user participates in
   useEffect(() => {
     if (!user?._id || !db) return;
@@ -219,7 +371,6 @@ export const CallProvider = ({ children }) => {
             });
             startRingtone();
 
-            // Watch if caller cancels before we answer
             unsubCallRef.current = onSnapshot(doc(db, 'conversations', change.doc.id), (snap) => {
               const latestCall = snap.data()?.activeCall;
               if (!latestCall || latestCall.callId !== call.callId) return;
@@ -256,31 +407,31 @@ export const CallProvider = ({ children }) => {
     setActiveCall(callInfo);
 
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera & mic require HTTPS (or enable chrome://flags/#unsafely-treat-insecure-origin-as-secure for this IP).');
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: callType === 'video'
-      });
+      const [stream, iceServers] = await Promise.all([
+        getUserMediaSafe(callType === 'video'),
+        fetchIceServers()
+      ]);
       localStreamRef.current = stream;
       setLocalStream(stream);
 
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      pcRef.current = pc;
-
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      const remote = new MediaStream();
-      setRemoteStream(remote);
-      pc.ontrack = (event) => {
-        event.streams[0]?.getTracks().forEach((track) => {
-          remote.addTrack(track);
-        });
-        setRemoteStream(new MediaStream(remote.getTracks()));
-      };
-
+      const pc = setupPeerConnection(stream, iceServers);
       const convRef = doc(db, 'conversations', conversationId);
+
+      // Buffer early ICE candidates generated before activeCall doc write completes
+      let docWritten = false;
+      const earlyCandidates = [];
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        const json = event.candidate.toJSON();
+        if (!docWritten) {
+          earlyCandidates.push(json);
+        } else {
+          updateDoc(convRef, {
+            'activeCall.offerCandidates': arrayUnion(json)
+          }).catch(console.error);
+        }
+      };
 
       const offerDescription = await pc.createOffer();
       await pc.setLocalDescription(offerDescription);
@@ -305,14 +456,12 @@ export const CallProvider = ({ children }) => {
           startedAtMs: Date.now()
         }
       });
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          updateDoc(convRef, {
-            'activeCall.offerCandidates': arrayUnion(event.candidate.toJSON())
-          }).catch(console.error);
-        }
-      };
+      docWritten = true;
+      if (earlyCandidates.length > 0) {
+        await updateDoc(convRef, {
+          'activeCall.offerCandidates': arrayUnion(...earlyCandidates)
+        }).catch(console.error);
+      }
 
       setActiveCall(prev => prev ? { ...prev, status: 'ringing' } : null);
 
@@ -359,7 +508,7 @@ export const CallProvider = ({ children }) => {
       } : null);
       cleanupCall(2400);
     }
-  }, [user?._id, user?.username, user?.avatar, addIceCandidatesList, startDurationTimer, cleanupCall, logCallEvent]);
+  }, [user?._id, user?.username, user?.avatar, setupPeerConnection, addIceCandidatesList, startDurationTimer, cleanupCall, logCallEvent]);
 
   const acceptCall = useCallback(async () => {
     const current = activeCallRef.current;
@@ -372,46 +521,27 @@ export const CallProvider = ({ children }) => {
     }
 
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera & mic require HTTPS (or enable chrome://flags/#unsafely-treat-insecure-origin-as-secure for this IP).');
-      }
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: current.callType === 'video'
-        });
-      } catch (mediaErr) {
-        // Fallback to audio-only if camera is busy (e.g. testing two tabs on the same PC)
-        if (current.callType === 'video' && (mediaErr?.name === 'NotReadableError' || mediaErr?.name === 'OverconstrainedError')) {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        } else {
-          throw mediaErr;
-        }
-      }
+      const [stream, iceServers] = await Promise.all([
+        getUserMediaSafe(current.callType === 'video'),
+        fetchIceServers()
+      ]);
       localStreamRef.current = stream;
       setLocalStream(stream);
 
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      pcRef.current = pc;
-
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      const remote = new MediaStream();
-      setRemoteStream(remote);
-      pc.ontrack = (event) => {
-        event.streams[0]?.getTracks().forEach((track) => {
-          remote.addTrack(track);
-        });
-        setRemoteStream(new MediaStream(remote.getTracks()));
-      };
-
+      const pc = setupPeerConnection(stream, iceServers);
       const convRef = doc(db, 'conversations', current.conversationId);
 
+      let answerWritten = false;
+      const earlyCandidates = [];
+
       pc.onicecandidate = (event) => {
-        if (event.candidate) {
+        if (!event.candidate) return;
+        const json = event.candidate.toJSON();
+        if (!answerWritten) {
+          earlyCandidates.push(json);
+        } else {
           updateDoc(convRef, {
-            'activeCall.answerCandidates': arrayUnion(event.candidate.toJSON())
+            'activeCall.answerCandidates': arrayUnion(json)
           }).catch(console.error);
         }
       };
@@ -434,8 +564,15 @@ export const CallProvider = ({ children }) => {
           type: answerDescription.type,
           sdp: answerDescription.sdp
         },
+        'activeCall.answerCandidates': [],
         'activeCall.status': 'connected'
       });
+      answerWritten = true;
+      if (earlyCandidates.length > 0) {
+        await updateDoc(convRef, {
+          'activeCall.answerCandidates': arrayUnion(...earlyCandidates)
+        }).catch(console.error);
+      }
 
       setActiveCall(prev => prev ? { ...prev, status: 'connected' } : null);
       startDurationTimer();
@@ -463,7 +600,7 @@ export const CallProvider = ({ children }) => {
       } : null);
       cleanupCall(2200);
     }
-  }, [stopRingtone, addIceCandidatesList, startDurationTimer, cleanupCall]);
+  }, [stopRingtone, setupPeerConnection, addIceCandidatesList, startDurationTimer, cleanupCall]);
 
   const declineCall = useCallback(async () => {
     const current = activeCallRef.current;
@@ -531,6 +668,8 @@ export const CallProvider = ({ children }) => {
         isMuted,
         isCameraOff,
         callDuration,
+        iceState,
+        turnConfigured: hasTurnConfigured(),
         startCall,
         acceptCall,
         declineCall,

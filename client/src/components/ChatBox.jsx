@@ -37,7 +37,9 @@ import {
   Reply,
   Clock,
   Phone,
-  Video
+  Video,
+  Wifi,
+  Sticker
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -74,7 +76,8 @@ const formatRecordTime = (secs) => {
 
 const ChatBox = () => {
   const { selectedChat, user, setSelectedChat, updateSettings } = useChat();
-  const { startCall } = useCall();
+  const { startCall, turnConfigured } = useCall();
+  const [pendingCallType, setPendingCallType] = useState(null);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -89,6 +92,7 @@ const ChatBox = () => {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [pickerMode, setPickerMode] = useState('emojis'); // 'emojis' | 'stickers'
   const [replyingTo, setReplyingTo] = useState(null);
 
   // Voice recording states
@@ -584,7 +588,7 @@ const ChatBox = () => {
       await updateDoc(doc(db, 'conversations', selectedChat._id), {
         lastMessage: newLast
           ? {
-              text: newLast.text || (newLast.imageUrl ? '📷 Photo' : newLast.audioUrl ? '🎤 Voice message' : ''),
+              text: newLast.text || (newLast.stickerUrl ? '✨ Sticker' : newLast.imageUrl ? '📷 Photo' : newLast.audioUrl ? '🎤 Voice message' : ''),
               senderId: newLast.senderId,
               createdAt: serverTimestamp(),
               status: newLast.status || 'sent'
@@ -594,6 +598,71 @@ const ChatBox = () => {
     } catch (err) {
       console.error('Delete message failed:', err);
       setError('Could not delete message.');
+    }
+  };
+
+  const sendSticker = async (stickerUrl) => {
+    if (!stickerUrl || !user?._id || !selectedChat?._id || isBlocked) return;
+
+    const replyPayload = replyingTo
+      ? {
+          _id: replyingTo._id,
+          senderName: replyingTo.senderName || otherParticipant?.username || 'User',
+          text: replyingTo.text || '',
+          imageUrl: replyingTo.imageUrl || null,
+          audioUrl: replyingTo.audioUrl || null,
+          stickerUrl: replyingTo.stickerUrl || null
+        }
+      : null;
+
+    setReplyingTo(null);
+    setShowEmojiPicker(false);
+    setError(null);
+
+    const tempId = `stk_${Date.now()}`;
+    setMessages(prev => [
+      ...prev,
+      {
+        _id: tempId,
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: '',
+        stickerUrl,
+        ...(replyPayload ? { replyTo: replyPayload } : {}),
+        createdAt: new Date().toISOString(),
+        status: 'sending'
+      }
+    ]);
+
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: '',
+        stickerUrl,
+        ...(replyPayload ? { replyTo: replyPayload } : {}),
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: {
+          text: '✨ Sticker',
+          senderId: user._id,
+          createdAt: serverTimestamp(),
+          status: 'sent'
+        },
+        updatedAt: serverTimestamp(),
+        ...buildUnreadUpdates()
+      });
+    } catch (err) {
+      console.error('Error sending sticker:', err);
+      setError(`Send failed: ${err.message}`);
+      setMessages(prev => prev.filter(m => m._id !== tempId));
     }
   };
 
@@ -834,11 +903,13 @@ const ChatBox = () => {
             <>
               <button
                 type="button"
-                onClick={() => startCall({
-                  conversationId: selectedChat._id,
-                  peer: otherParticipant,
-                  callType: 'audio'
-                })}
+                onClick={() => {
+                  if (turnConfigured) {
+                    startCall({ conversationId: selectedChat._id, peer: otherParticipant, callType: 'audio' });
+                  } else {
+                    setPendingCallType('audio');
+                  }
+                }}
                 className="neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
                 title="Voice Call"
               >
@@ -846,11 +917,13 @@ const ChatBox = () => {
               </button>
               <button
                 type="button"
-                onClick={() => startCall({
-                  conversationId: selectedChat._id,
-                  peer: otherParticipant,
-                  callType: 'video'
-                })}
+                onClick={() => {
+                  if (turnConfigured) {
+                    startCall({ conversationId: selectedChat._id, peer: otherParticipant, callType: 'video' });
+                  } else {
+                    setPendingCallType('video');
+                  }
+                }}
                 className="neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
                 title="Video Call"
               >
@@ -1030,7 +1103,7 @@ const ChatBox = () => {
                     Replying to {replyingTo.senderId === user._id ? 'Yourself' : (replyingTo.senderName || 'Message')}
                   </p>
                   <p className="text-xs text-neo-text-dim truncate">
-                    {replyingTo.text || (replyingTo.imageUrl ? '📷 Photo' : replyingTo.audioUrl ? '🎤 Voice message' : '')}
+                    {replyingTo.text || (replyingTo.stickerUrl ? '✨ Sticker' : replyingTo.imageUrl ? '📷 Photo' : replyingTo.audioUrl ? '🎤 Voice message' : '')}
                   </p>
                 </div>
               </div>
@@ -1125,19 +1198,45 @@ const ChatBox = () => {
           <form onSubmit={sendMessage} className="w-full relative group">
             <EmojiPicker
               isOpen={showEmojiPicker}
+              mode={pickerMode}
+              onModeChange={setPickerMode}
               onClose={() => setShowEmojiPicker(false)}
               onSelect={handleEmojiSelect}
+              onSelectSticker={sendSticker}
             />
-            <div className="relative neo-glass rounded-full flex items-center p-1.5 md:p-2 pl-3 md:pl-5 gap-2 md:gap-3 group-focus-within:border-neo-primary/50 transition-all">
-              <div className="flex items-center gap-1">
+            <div className="relative neo-glass rounded-full flex items-center p-1.5 md:p-2 pl-3 md:pl-5 gap-1.5 md:gap-3 group-focus-within:border-neo-primary/50 transition-all">
+              <div className="flex items-center gap-0.5 md:gap-1">
                 <button
                   type="button"
                   disabled={isBlocked}
-                  onClick={() => setShowEmojiPicker(prev => !prev)}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker ? 'text-neo-primary opacity-100' : 'opacity-65 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  onClick={() => {
+                    if (showEmojiPicker && pickerMode === 'emojis') {
+                      setShowEmojiPicker(false);
+                    } else {
+                      setPickerMode('emojis');
+                      setShowEmojiPicker(true);
+                    }
+                  }}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-neo-primary opacity-100' : 'opacity-65 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Emoji Picker"
                 >
                   <Smile className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isBlocked}
+                  onClick={() => {
+                    if (showEmojiPicker && pickerMode === 'stickers') {
+                      setShowEmojiPicker(false);
+                    } else {
+                      setPickerMode('stickers');
+                      setShowEmojiPicker(true);
+                    }
+                  }}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-neo-primary opacity-100' : 'opacity-65 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  title="Stickers"
+                >
+                  <Sticker className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -1211,6 +1310,68 @@ const ChatBox = () => {
         currentTheme={chatTheme}
         onSelectTheme={handleSelectTheme}
       />
+
+      {/* Same Wi-Fi / Hotspot Notice Before Calling */}
+      <AnimatePresence>
+        {pendingCallType && (
+          <div className="fixed inset-0 z-[210] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setPendingCallType(null)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 12 }}
+              className="relative w-full max-w-sm rounded-[32px] bg-neo-surface border border-neo-border p-7 shadow-2xl text-center space-y-5 z-10"
+            >
+              <div className="w-16 h-16 mx-auto rounded-full bg-neo-primary/15 border border-neo-primary/30 flex items-center justify-center text-neo-primary">
+                <Wifi size={28} />
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-lg font-black uppercase tracking-wider text-neo-text">
+                  Same Wi-Fi Calling Only
+                </h3>
+                <p className="text-xs text-neo-text-dim leading-relaxed">
+                  Only local Wi-Fi / hotspot calling is currently supported. Both you and{' '}
+                  <span className="text-neo-text font-semibold">{otherParticipant?.username || 'this user'}</span>{' '}
+                  need to be connected to the <span className="text-neo-primary font-semibold">same Wi-Fi network or hotspot</span> for voice and video to work.
+                </p>
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingCallType(null)}
+                  className="flex-1 py-3 rounded-2xl border border-neo-border text-neo-text-dim hover:text-neo-text text-xs font-bold uppercase tracking-widest transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const callType = pendingCallType;
+                    setPendingCallType(null);
+                    startCall({
+                      conversationId: selectedChat._id,
+                      peer: otherParticipant,
+                      callType
+                    });
+                  }}
+                  className="flex-1 py-3 rounded-2xl bg-neo-primary text-black text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+                >
+                  {pendingCallType === 'video' ? <Video size={14} /> : <Phone size={14} />}
+                  Continue
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -100,6 +100,8 @@ const MessageItem = ({
 
   const senderNameColor = user?.nameColor || 'var(--color-neo-secondary)';
 
+  const isStickerOnly = Boolean(message.stickerUrl && !message.text && !message.imageUrl && !message.audioUrl);
+
   return (
     <>
       <motion.div
@@ -110,20 +112,28 @@ const MessageItem = ({
         className={`flex w-full mb-2 md:mb-3 group relative ${isOwn ? 'justify-end pl-6 md:pl-24' : 'justify-start pr-6 md:pr-24'}`}
       >
         <div
-          className={`relative max-w-[82%] md:max-w-2xl px-4 md:px-5 py-3 transition-all duration-200 shadow-sm border ${
-            isHighlightedMatch
-              ? 'ring-2 ring-amber-400 border-amber-400'
-              : isOwn
-              ? 'ml-auto border-transparent'
-              : 'border-neo-border'
+          className={`relative max-w-[82%] md:max-w-2xl transition-all duration-200 ${
+            isStickerOnly
+              ? `px-1 py-1 ${isHighlightedMatch ? 'ring-2 ring-amber-400 rounded-2xl' : ''} ${isOwn ? 'ml-auto' : ''}`
+              : `px-4 md:px-5 py-3 shadow-sm border ${
+                  isHighlightedMatch
+                    ? 'ring-2 ring-amber-400 border-amber-400'
+                    : isOwn
+                    ? 'ml-auto border-transparent'
+                    : 'border-neo-border'
+                }`
           }`}
-          style={{
-            background: isOwn ? 'var(--color-neo-msg-own)' : 'var(--color-neo-msg-other)',
-            color: 'var(--color-neo-text)',
-            borderRadius: `${user?.messageCorners ?? 16}px`,
-            borderBottomRightRadius: isOwn ? '4px' : `${user?.messageCorners ?? 16}px`,
-            borderBottomLeftRadius: !isOwn ? '4px' : `${user?.messageCorners ?? 16}px`
-          }}
+          style={
+            isStickerOnly
+              ? { color: 'var(--color-neo-text)' }
+              : {
+                  background: isOwn ? 'var(--color-neo-msg-own)' : 'var(--color-neo-msg-other)',
+                  color: 'var(--color-neo-text)',
+                  borderRadius: `${user?.messageCorners ?? 16}px`,
+                  borderBottomRightRadius: isOwn ? '4px' : `${user?.messageCorners ?? 16}px`,
+                  borderBottomLeftRadius: !isOwn ? '4px' : `${user?.messageCorners ?? 16}px`
+                }
+          }
         >
           {/* Quick Action Pills on Hover */}
           <div
@@ -186,9 +196,20 @@ const MessageItem = ({
                 {message.replyTo.senderName || 'Message'}
               </p>
               <p className="text-xs opacity-75 truncate">
-                {message.replyTo.text || (message.replyTo.imageUrl ? '📷 Photo' : message.replyTo.audioUrl ? '🎤 Voice message' : 'Message')}
+                {message.replyTo.text || (message.replyTo.stickerUrl ? '✨ Sticker' : message.replyTo.imageUrl ? '📷 Photo' : message.replyTo.audioUrl ? '🎤 Voice message' : 'Message')}
               </p>
             </button>
+          )}
+
+          {/* Sticker Attachment */}
+          {message.stickerUrl && (
+            <div className="my-0.5">
+              <img
+                src={message.stickerUrl}
+                alt="Sticker"
+                className="w-36 h-36 md:w-44 md:h-44 object-contain select-none drop-shadow-md"
+              />
+            </div>
           )}
 
           {/* Image Attachment */}
@@ -247,7 +268,7 @@ const MessageItem = ({
           )}
 
           {/* Timestamp & Status */}
-          <div className="mt-2 flex items-center justify-end gap-2 opacity-65">
+          <div className={`${isStickerOnly ? 'mt-1 inline-flex float-right px-2 py-0.5 rounded-full bg-neo-surface/80 border border-neo-border' : 'mt-2 flex opacity-65'} items-center justify-end gap-2`}>
             <span className="text-[9px] font-bold tracking-widest text-neo-text-dim uppercase">
               {time}
             </span>

@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { useCall } from '../context/CallContext';
 
 const formatDuration = (secs) => {
@@ -17,6 +17,8 @@ const CallModal = () => {
     isMuted,
     isCameraOff,
     callDuration,
+    iceState,
+    turnConfigured,
     acceptCall,
     declineCall,
     endCall,
@@ -27,27 +29,57 @@ const CallModal = () => {
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+
+  const isVideo = activeCall?.callType === 'video';
+  const isIncomingRinging = activeCall?.direction === 'incoming' && activeCall?.status === 'ringing';
+  const isConnected = activeCall?.status === 'connected';
+  const hasLocalVideo = (localStream?.getVideoTracks()?.length || 0) > 0;
+  const hasRemoteVideo = (remoteStream?.getVideoTracks()?.length || 0) > 0;
 
   useEffect(() => {
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream;
+    const el = localVideoRef.current;
+    if (el && localStream && hasLocalVideo) {
+      el.srcObject = localStream;
+      el.play().catch(() => {});
     }
-  }, [localStream]);
+  }, [localStream, isVideo, hasLocalVideo]);
 
   useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
+    setAudioBlocked(false);
+
+    if (isVideo && remoteVideoRef.current && remoteStream) {
+      const el = remoteVideoRef.current;
+      el.srcObject = remoteStream;
+      el.muted = false;
+      el.play().catch((err) => {
+        if (err?.name === 'NotAllowedError') {
+          // Unblock video rendering immediately while showing tap-to-unmute banner
+          el.muted = true;
+          el.play().catch(() => {});
+          setAudioBlocked(true);
+        }
+      });
     }
-    if (remoteAudioRef.current && remoteStream) {
-      remoteAudioRef.current.srcObject = remoteStream;
+
+    if (!isVideo && remoteAudioRef.current && remoteStream) {
+      const el = remoteAudioRef.current;
+      el.srcObject = remoteStream;
+      el.play().catch((err) => {
+        if (err?.name === 'NotAllowedError') setAudioBlocked(true);
+      });
     }
-  }, [remoteStream]);
+  }, [remoteStream, isConnected, isVideo]);
+
+  const handleUnlockAudio = () => {
+    const target = isVideo ? remoteVideoRef.current : remoteAudioRef.current;
+    if (target) {
+      target.muted = false;
+      target.play().then(() => setAudioBlocked(false)).catch(console.error);
+    }
+  };
 
   if (!activeCall) return null;
-
-  const isVideo = activeCall.callType === 'video';
-  const isIncomingRinging = activeCall.direction === 'incoming' && activeCall.status === 'ringing';
-  const isConnected = activeCall.status === 'connected';
 
   const statusText =
     activeCall.error ||
@@ -56,7 +88,11 @@ const CallModal = () => {
       : activeCall.status === 'ringing'
       ? (activeCall.direction === 'incoming' ? `Incoming ${isVideo ? 'Video' : 'Voice'} Call` : 'Ringing...')
       : activeCall.status === 'connected'
-      ? formatDuration(callDuration)
+      ? (iceState === 'disconnected' || iceState === 'checking'
+          ? `${formatDuration(callDuration)} · Connecting Media...`
+          : iceState === 'failed'
+          ? `${formatDuration(callDuration)} · ${turnConfigured ? 'Network Blocked' : 'TURN Relay Needed'}`
+          : formatDuration(callDuration))
       : activeCall.status === 'declined'
       ? 'Call Declined'
       : activeCall.status === 'missed'
@@ -64,6 +100,8 @@ const CallModal = () => {
       : activeCall.status === 'failed'
       ? 'Call Failed'
       : 'Call Ended');
+
+  const showRemoteVideo = isVideo && isConnected && hasRemoteVideo;
 
   return (
     <AnimatePresence>
@@ -73,8 +111,8 @@ const CallModal = () => {
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-[220] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4"
       >
-        {/* Hidden audio element for voice calls or audio track playback */}
-        <audio ref={remoteAudioRef} autoPlay className="hidden" />
+        {/* Audio element for voice-only calls */}
+        {!isVideo && <audio ref={remoteAudioRef} autoPlay className="hidden" />}
 
         <motion.div
           initial={{ scale: 0.92, y: 20 }}
@@ -82,19 +120,16 @@ const CallModal = () => {
           exit={{ scale: 0.92, y: 20 }}
           className={`relative w-full ${isVideo ? 'max-w-3xl h-[82vh]' : 'max-w-sm'} rounded-[36px] bg-neo-surface border border-neo-border shadow-2xl overflow-hidden flex flex-col justify-between`}
         >
-          {/* Remote Video Stream (if video call & connected) */}
+          {/* Remote Video Stream */}
           {isVideo && (
             <div className="absolute inset-0 bg-black">
-              {remoteStream && isConnected ? (
-                <video
-                  ref={remoteVideoRef}
-                  autoPlay
-                  playsInline
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-black/60 to-neo-bg" />
-              )}
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                onLoadedMetadata={(e) => e.currentTarget.play().catch(() => {})}
+                className={`w-full h-full object-cover transition-opacity duration-300 ${showRemoteVideo ? 'opacity-100' : 'opacity-0'}`}
+              />
               <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/80 pointer-events-none" />
             </div>
           )}
@@ -102,16 +137,22 @@ const CallModal = () => {
           {/* Local PiP Video */}
           {isVideo && localStream && (
             <div className="absolute top-5 right-5 z-20 w-28 sm:w-36 aspect-[3/4] rounded-2xl overflow-hidden border-2 border-white/20 shadow-xl bg-black">
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
-                className={`w-full h-full object-cover ${isCameraOff ? 'opacity-0' : ''}`}
-              />
-              {isCameraOff && (
-                <div className="absolute inset-0 flex items-center justify-center bg-neo-surface text-neo-text-dim">
-                  <VideoOff size={22} />
+              {hasLocalVideo ? (
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  onLoadedMetadata={(e) => e.currentTarget.play().catch(() => {})}
+                  className={`w-full h-full object-cover ${isCameraOff ? 'opacity-0' : ''}`}
+                />
+              ) : null}
+              {(isCameraOff || !hasLocalVideo) && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-neo-surface text-neo-text-dim p-2 text-center gap-1">
+                  <VideoOff size={20} />
+                  {!hasLocalVideo && (
+                    <span className="text-[9px] font-bold uppercase tracking-wider leading-tight">No Camera</span>
+                  )}
                 </div>
               )}
             </div>
@@ -119,7 +160,7 @@ const CallModal = () => {
 
           {/* Caller / Peer Header */}
           <div className="relative z-10 flex flex-col items-center text-center pt-10 pb-6 px-6">
-            {(!isVideo || !isConnected) && (
+            {!showRemoteVideo && (
               <div className="relative mb-5">
                 {activeCall.status === 'ringing' && (
                   <span className="absolute inset-0 rounded-full bg-neo-primary/30 animate-ping" />
@@ -148,6 +189,16 @@ const CallModal = () => {
             }`}>
               {statusText}
             </p>
+
+            {audioBlocked && isConnected && (
+              <button
+                type="button"
+                onClick={handleUnlockAudio}
+                className="mt-4 px-4 py-2 rounded-full bg-neo-primary text-black text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg animate-pulse"
+              >
+                <Volume2 size={14} /> Tap to Hear Audio
+              </button>
+            )}
           </div>
 
           {/* Controls */}
@@ -186,7 +237,7 @@ const CallModal = () => {
                   {isMuted ? <MicOff size={22} /> : <Mic size={22} />}
                 </button>
 
-                {isVideo && (
+                {isVideo && hasLocalVideo && (
                   <button
                     type="button"
                     onClick={toggleCamera}
