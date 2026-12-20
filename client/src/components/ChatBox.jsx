@@ -19,7 +19,14 @@ import {
   deleteField
 } from 'firebase/firestore';
 import { uploadImageWithFallback, uploadAudioWithFallback } from '../utils/mediaUpload';
-import { toggleUserBlock, deleteConversation, clearConversationMessages } from '../utils/chatActions';
+import {
+  toggleUserBlock,
+  deleteConversation,
+  clearConversationMessages,
+  BLOCK_MESSAGE_LIMIT,
+  BLOCKED_AVATAR_URL,
+  getChatBlockState
+} from '../utils/chatActions';
 import {
   Send,
   Smile,
@@ -179,12 +186,14 @@ const ChatBox = () => {
   const feedRef = useRef();
   const scrollRef = useRef();
 
-  const BLOCK_MESSAGE_LIMIT = 3;
   const otherParticipant = liveOtherUser || selectedChat?.otherParticipant;
-  const isBlockedByMe = !selectedChat?.isGroup && Boolean(otherParticipant?._id && user?.blockedUsers?.includes(otherParticipant._id));
-  const isBlockedByOther = !selectedChat?.isGroup && Boolean(otherParticipant?._id && otherParticipant?.blockedUsers?.includes(user?._id));
-  const blockedSentCount = isBlockedByOther ? (selectedChat?.blockMessageCounts?.[user?._id] || 0) : 0;
-  const remainingBlockedMessages = Math.max(0, BLOCK_MESSAGE_LIMIT - blockedSentCount);
+  const {
+    isBlockedByMe,
+    isBlockedByOther,
+    blockedSentCount,
+    remainingBlockedMessages,
+    isHardBlockedByOther
+  } = getChatBlockState(selectedChat, user, otherParticipant);
   const isSendDisabled = isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
   const isAnyBlockActive = isBlockedByMe || isBlockedByOther;
 
@@ -380,16 +389,16 @@ const ChatBox = () => {
     return () => unsubscribe();
   }, [selectedChat?.otherParticipant?._id, selectedChat?.isGroup]);
 
-  const otherUserStatus = otherParticipant?.status || 'offline';
+  const otherUserStatus = isHardBlockedByOther ? 'offline' : (otherParticipant?.status || 'offline');
   const otherUserLastSeenPrivacy = otherParticipant?.lastSeenPrivacy || 'everyone';
-  const canShowStatus = otherUserLastSeenPrivacy !== 'nobody';
+  const canShowStatus = otherUserLastSeenPrivacy !== 'nobody' && !isHardBlockedByOther;
 
   const activeTypers = useMemo(() => {
-    if (!selectedChat?.typing) return [];
+    if (!selectedChat?.typing || isHardBlockedByOther) return [];
     return Object.entries(selectedChat.typing)
       .filter(([uid, ts]) => uid !== user?._id && typeof ts === 'number' && nowMs - ts < 5000)
       .map(([uid]) => uid);
-  }, [selectedChat?.typing, user?._id, nowMs]);
+  }, [selectedChat?.typing, user?._id, nowMs, isHardBlockedByOther]);
 
   // Auto-scroll to bottom on new messages (when not actively searching)
   useEffect(() => {
@@ -1463,7 +1472,9 @@ const ChatBox = () => {
                 src={
                   selectedChat?.isGroup
                     ? (selectedChat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${selectedChat.groupSeed || selectedChat._id}`)
-                    : (otherParticipant?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParticipant?.username || 'user'}`)
+                    : isHardBlockedByOther
+                      ? BLOCKED_AVATAR_URL
+                      : (otherParticipant?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParticipant?.username || 'user'}`)
                 }
                 alt="Identity"
                 className="w-full h-full object-cover"
@@ -1485,7 +1496,7 @@ const ChatBox = () => {
                   <h4 className="font-bold text-[14px] md:text-[17px] text-black tracking-tight truncate">
                     {selectedChat?.isGroup
                       ? selectedChat.groupName
-                      : (otherParticipant?.username || (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown'))}
+                      : (otherParticipant?.username || (isHardBlockedByOther ? 'Cosmify User' : (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown')))}
                   </h4>
                   <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
                 </div>
@@ -1493,13 +1504,13 @@ const ChatBox = () => {
                 <h4 className="font-bold text-[16px] md:text-[18px] text-neo-text tracking-tight truncate">
                   {selectedChat?.isGroup
                     ? selectedChat.groupName
-                    : (otherParticipant?.username || (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown'))}
+                    : (otherParticipant?.username || (isHardBlockedByOther ? 'Cosmify User' : (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown')))}
                 </h4>
               )}
               {!selectedChat?.isGroup && canShowStatus && otherUserStatus === 'online' && activeTypers.length === 0 && (
                 <div className="w-2 h-2 bg-neo-primary rounded-full flex-shrink-0" />
               )}
-              {!selectedChat?.isGroup && otherParticipant?.mood && (
+              {!selectedChat?.isGroup && !isHardBlockedByOther && otherParticipant?.mood && (
                 <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-neo-primary/15 border border-neo-primary/30 text-[10px] font-bold text-neo-primary flex-shrink-0">
                   {otherParticipant.mood}
                 </span>
@@ -1518,11 +1529,11 @@ const ChatBox = () => {
               <span className={`block text-[10px] md:text-[11px] font-bold uppercase tracking-wider transition-colors truncate ${otherUserStatus === 'online' ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
                 {otherUserStatus === 'online' ? 'online' : formatLastSeen(otherParticipant?.lastSeen)}
               </span>
-            ) : (
+            ) : !isHardBlockedByOther ? (
               <span className="block text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-neo-text-dim/50">
                 Last seen hidden
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -1794,6 +1805,7 @@ const ChatBox = () => {
                     message={m}
                     isOwn={m.senderId === user._id}
                     isGroup={!!selectedChat?.isGroup}
+                    hideSenderAvatar={isHardBlockedByOther}
                     isPinned={selectedChat?.pinnedMessage?._id === m._id}
                     searchQuery={chatSearchQuery}
                     isHighlightedMatch={isCurrentSearchMatch}
@@ -2333,16 +2345,18 @@ const ChatBox = () => {
                 src={
                   selectedChat?.isGroup
                     ? (selectedChat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${selectedChat.groupSeed || selectedChat._id}`)
-                    : (otherParticipant?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParticipant?.username || 'user'}`)
+                    : isHardBlockedByOther
+                      ? BLOCKED_AVATAR_URL
+                      : (otherParticipant?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParticipant?.username || 'user'}`)
                 }
                 alt=""
                 className="w-16 h-16 rounded-full object-cover border-2 border-neo-primary/40"
               />
               <div className="min-w-0 w-full">
                 <p className="text-sm font-black text-neo-text truncate">
-                  {selectedChat?.isGroup ? selectedChat.groupName : (otherParticipant?.username || 'User')}
+                  {selectedChat?.isGroup ? selectedChat.groupName : (otherParticipant?.username || 'Cosmify User')}
                 </p>
-                {!selectedChat?.isGroup && otherParticipant?.mood && (
+                {!selectedChat?.isGroup && !isHardBlockedByOther && otherParticipant?.mood && (
                   <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-neo-primary/15 text-neo-primary text-[10px] font-bold">
                     {otherParticipant.mood}
                   </span>
@@ -2469,6 +2483,7 @@ const ChatBox = () => {
         onClose={() => setIsContactDrawerOpen(false)}
         contact={otherParticipant}
         isBlocked={isBlockedByMe}
+        hideContactDetails={isHardBlockedByOther}
         onToggleBlock={handleBlockUser}
         onClearChat={handleClearChat}
         onDeleteChat={() => setConfirmDeleteChat(true)}

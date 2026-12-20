@@ -37,6 +37,11 @@ import WallpaperPicker from './WallpaperPicker';
 import { themes, wallpapers, nameColors, soundStyles, playNotificationChime } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
 import { toggleUserBlock } from '../utils/chatActions';
+import {
+  getNotificationPermission,
+  requestBrowserNotificationPermission,
+  showSystemNotification
+} from '../utils/notifications';
 
 const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement }) => (
   <button
@@ -656,6 +661,27 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   </div>
                 </div>
 
+                {/* Hide Me From Find New */}
+                <div className="flex items-center justify-between py-3 mt-1 border-b border-neo-border gap-3">
+                  <div>
+                    <span className="text-neo-text font-medium">Find New Visibility</span>
+                    <p className="text-[11px] text-neo-text-dim mt-0.5">
+                      {user?.hideFromDiscovery ? 'Hidden from others in Find New & ID lookup' : 'Visible to other users in Find New'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ hideFromDiscovery: !user?.hideFromDiscovery })}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors ${
+                      user?.hideFromDiscovery
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {user?.hideFromDiscovery ? 'Hidden' : 'Visible'}
+                  </button>
+                </div>
+
                 {/* Disappearing Messages */}
                 <div className="flex items-center justify-between py-3 mt-1 gap-3">
                   <div>
@@ -850,6 +876,70 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       {user?.notificationSound === false ? 'Off' : 'On'}
                     </span>
                   </button>
+
+                  {(() => {
+                    const perm = getNotificationPermission();
+                    const isDesktopOn = user?.desktopNotifications !== false && perm === 'granted';
+                    const handleTogglePush = async () => {
+                      if (perm === 'unsupported') return;
+                      if (perm !== 'granted') {
+                        const nextPerm = await requestBrowserNotificationPermission();
+                        if (nextPerm === 'granted') {
+                          await updateSettings({ desktopNotifications: true });
+                          showSystemNotification({
+                            title: 'Cosmify Alerts Enabled',
+                            body: 'Messages & calls will alert you even in the background.',
+                            icon: '/logo.png'
+                          });
+                        }
+                        return;
+                      }
+                      await updateSettings({ desktopNotifications: user?.desktopNotifications === false });
+                    };
+                    return (
+                      <div className="flex items-center justify-between gap-2 py-2">
+                        <button
+                          type="button"
+                          onClick={handleTogglePush}
+                          className="flex items-center gap-4 flex-1 text-left group"
+                        >
+                          <Activity size={20} className={isDesktopOn ? 'text-emerald-400' : 'text-neo-text-dim'} />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-[15px] text-neo-text font-medium block">Push &amp; System Alerts</span>
+                            <span className="text-[11px] text-neo-text-dim block truncate">
+                              {perm === 'denied'
+                                ? 'Blocked in browser site settings'
+                                : perm === 'unsupported'
+                                  ? 'Not supported on this browser'
+                                  : isDesktopOn
+                                    ? 'Enabled for background messages & calls'
+                                    : 'Tap to allow popup notifications'}
+                            </span>
+                          </div>
+                          <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${
+                            isDesktopOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neo-surface text-neo-text-dim'
+                          }`}>
+                            {perm === 'denied' ? 'Blocked' : isDesktopOn ? 'On' : perm === 'granted' ? 'Off' : 'Enable'}
+                          </span>
+                        </button>
+                        {isDesktopOn && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              showSystemNotification({
+                                title: user?.username || 'Cosmify',
+                                body: 'Sample notification alert 🔔',
+                                icon: user?.avatar || '/logo.png'
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-full bg-neo-primary/15 text-neo-primary text-[10px] font-black uppercase tracking-wider flex-shrink-0 hover:bg-neo-primary/25"
+                          >
+                            Test
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {user?.notificationSound !== false && (
                     <div className="grid grid-cols-2 gap-2 pt-1">

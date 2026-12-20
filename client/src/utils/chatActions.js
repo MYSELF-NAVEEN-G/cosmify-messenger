@@ -12,6 +12,43 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 
+export const BLOCK_MESSAGE_LIMIT = 3;
+
+export const BLOCKED_AVATAR_URL =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="32" fill="#334155"/><circle cx="32" cy="24" r="11" fill="#94a3b8"/><path d="M12 56c2-11 10-17 20-17s18 6 20 17" fill="#94a3b8"/></svg>'
+  );
+
+/**
+ * Computes two-way block status and 3-message allowance state for a chat.
+ */
+export const getChatBlockState = (chat, currentUser, otherUserOverride = null) => {
+  if (!chat || chat.isGroup || !currentUser?._id) {
+    return {
+      isBlockedByMe: false,
+      isBlockedByOther: false,
+      blockedSentCount: 0,
+      remainingBlockedMessages: BLOCK_MESSAGE_LIMIT,
+      isHardBlockedByOther: false
+    };
+  }
+  const other = otherUserOverride || chat.otherParticipant;
+  const isBlockedByMe = Boolean(other?._id && currentUser.blockedUsers?.includes(other._id));
+  const isBlockedByOther = Boolean(other?._id && other.blockedUsers?.includes(currentUser._id));
+  const blockedSentCount = isBlockedByOther ? (chat.blockMessageCounts?.[currentUser._id] || 0) : 0;
+  const remainingBlockedMessages = Math.max(0, BLOCK_MESSAGE_LIMIT - blockedSentCount);
+  const isHardBlockedByOther = isBlockedByOther && remainingBlockedMessages <= 0;
+
+  return {
+    isBlockedByMe,
+    isBlockedByOther,
+    blockedSentCount,
+    remainingBlockedMessages,
+    isHardBlockedByOther
+  };
+};
+
 /**
  * Toggles blocking a target user ID on the current user's profile document
  * and resets that target user's post-block message counter on the 1-on-1 DM.

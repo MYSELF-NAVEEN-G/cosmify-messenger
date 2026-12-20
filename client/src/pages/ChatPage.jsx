@@ -316,30 +316,39 @@ const ChatPage = () => {
         }}
       />
 
-      {/* Floating In-App Message Notifications */}
-      <div className="fixed top-4 right-4 z-[150] flex flex-col gap-2 max-w-[320px] pointer-events-none">
+      {/* WhatsApp-Style Floating Head-Up Notifications */}
+      <div className="fixed top-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-[350px] z-[150] flex flex-col gap-2 pointer-events-none">
         <AnimatePresence>
           {notification.map((item) => (
             <motion.div
               key={item.id}
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              initial={{ opacity: 0, y: -24, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              exit={{ opacity: 0, y: -16, scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
               onClick={() => {
                 setSelectedChat(item.chat);
                 setActiveTab('chats');
                 dismissNotification(item.id);
               }}
-              className="pointer-events-auto cursor-pointer flex items-center gap-3 p-3 rounded-2xl bg-neo-surface/95 backdrop-blur-xl border border-neo-primary/40 shadow-2xl hover:border-neo-primary transition-colors"
+              className="pointer-events-auto cursor-pointer flex items-center gap-3 p-3 rounded-2xl bg-neo-surface/95 backdrop-blur-xl border-2 border-emerald-400/50 shadow-2xl hover:border-emerald-400 transition-colors"
             >
-              <img
-                src={item.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.title}`}
-                alt=""
-                className="w-10 h-10 rounded-full object-cover border border-neo-border flex-shrink-0"
-              />
+              <div className="relative flex-shrink-0">
+                <img
+                  src={item.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${item.title}`}
+                  alt=""
+                  className="w-11 h-11 rounded-full object-cover border-2 border-emerald-400/60"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-neo-surface" />
+              </div>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-neo-text truncate">{item.title}</p>
-                <p className="text-[11px] text-neo-text-dim truncate">{item.text}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-black text-neo-text truncate">{item.title}</p>
+                  <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 flex-shrink-0">
+                    Now
+                  </span>
+                </div>
+                <p className="text-[11px] text-neo-text-dim line-clamp-2 leading-snug mt-0.5">{item.text}</p>
               </div>
               <button
                 type="button"
@@ -347,7 +356,7 @@ const ChatPage = () => {
                   e.stopPropagation();
                   dismissNotification(item.id);
                 }}
-                className="p-1 rounded-full text-neo-text-dim hover:text-neo-text"
+                className="p-1.5 rounded-full text-neo-text-dim hover:text-neo-text hover:bg-neo-text/10 flex-shrink-0"
               >
                 <X size={14} />
               </button>

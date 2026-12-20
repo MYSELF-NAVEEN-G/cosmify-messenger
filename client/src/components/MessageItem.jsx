@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useChat } from '../context/ChatContext';
+import { BLOCKED_AVATAR_URL } from '../utils/chatActions';
 import {
   Check,
   CheckCheck,
@@ -221,6 +222,7 @@ const MessageItem = ({
   message,
   isOwn,
   isGroup,
+  hideSenderAvatar = false,
   isPinned,
   searchQuery,
   isHighlightedMatch,
@@ -430,8 +432,10 @@ const MessageItem = ({
           {!isOwn && (
             <img
               src={
-                message.senderAvatar ||
-                `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.senderName || 'user'}`
+                hideSenderAvatar
+                  ? BLOCKED_AVATAR_URL
+                  : (message.senderAvatar ||
+                    `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.senderName || 'user'}`)
               }
               alt=""
               className="w-7 h-7 rounded-full object-cover border border-neo-border flex-shrink-0 mb-1 hidden sm:block"

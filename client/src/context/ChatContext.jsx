@@ -3,6 +3,7 @@ import { auth, db, isFirebaseConfigured } from '../firebase';
 import { onAuthStateChanged, signOut, getRedirectResult } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { playNotificationChime } from '../utils/themes';
+import { showSystemNotification } from '../utils/notifications';
 
 const ChatContext = createContext();
 
@@ -21,7 +22,10 @@ export const ChatProvider = ({ children }) => {
   const prevLastMsgMapRef = useRef(null);
   const notificationSoundRef = useRef(true);
   const notificationSoundStyleRef = useRef('classic');
+  const desktopNotificationsRef = useRef(true);
   const mutedChatsRef = useRef([]);
+  const archivedChatsRef = useRef([]);
+  const blockedUsersRef = useRef([]);
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?._id || null;
@@ -30,8 +34,11 @@ export const ChatProvider = ({ children }) => {
   useEffect(() => {
     notificationSoundRef.current = user?.notificationSound !== false;
     notificationSoundStyleRef.current = user?.notificationSoundStyle || 'classic';
+    desktopNotificationsRef.current = user?.desktopNotifications !== false;
     mutedChatsRef.current = Array.isArray(user?.mutedChats) ? user.mutedChats : [];
-  }, [user?.notificationSound, user?.notificationSoundStyle, user?.mutedChats]);
+    archivedChatsRef.current = Array.isArray(user?.archivedChats) ? user.archivedChats : [];
+    blockedUsersRef.current = Array.isArray(user?.blockedUsers) ? user.blockedUsers : [];
+  }, [user?.notificationSound, user?.notificationSoundStyle, user?.desktopNotifications, user?.mutedChats, user?.archivedChats, user?.blockedUsers]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -144,6 +151,8 @@ export const ChatProvider = ({ children }) => {
     }
 
     const prevMap = prevLastMsgMapRef.current;
+    const isWindowInactive = typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+
     chats.forEach((c) => {
       const lm = c.lastMessage;
       if (!lm) return;
@@ -151,42 +160,107 @@ export const ChatProvider = ({ children }) => {
       const isNew = prevMap[c._id] !== key;
       const isFromOther = lm.senderId && lm.senderId !== user._id && lm.senderId !== 'system';
       const isBackgroundChat = selectedChatIdRef.current !== c._id;
-
       const isMuted = mutedChatsRef.current.includes(c._id);
+      const isArchived = archivedChatsRef.current.includes(c._id);
+      const isBlockedSender = !c.isGroup && blockedUsersRef.current.includes(lm.senderId);
 
-      if (isNew && isFromOther && isBackgroundChat && !isMuted) {
+      if (isNew && isFromOther && !isMuted && !isArchived && !isBlockedSender && (isBackgroundChat || isWindowInactive)) {
         const senderTitle = c.isGroup
           ? c.groupName
           : (c.otherParticipant?.username || c.otherParticipant?.phone || 'New Message');
         const avatar = c.isGroup
           ? c.groupAvatar
           : c.otherParticipant?.avatar;
+        const bodyText = lm.text || 'Sent an attachment';
 
-        const notifId = `${c._id}_${Date.now()}`;
-        setNotification(prev => [
-          ...prev.slice(-2),
-          {
-            id: notifId,
-            chatId: c._id,
-            title: senderTitle,
-            text: lm.text || 'Sent an attachment',
-            avatar,
-            chat: c
-          }
-        ]);
+        if (isBackgroundChat) {
+          const notifId = `${c._id}_${Date.now()}`;
+          setNotification(prev => [
+            ...prev.slice(-2),
+            {
+              id: notifId,
+              chatId: c._id,
+              title: senderTitle,
+              text: bodyText,
+              avatar,
+              chat: c
+            }
+          ]);
+
+          setTimeout(() => {
+            setNotification(prev => prev.filter(n => n.id !== notifId));
+          }, 5000);
+        }
 
         if (notificationSoundRef.current) {
           playNotificationChime(notificationSoundStyleRef.current);
         }
 
-        setTimeout(() => {
-          setNotification(prev => prev.filter(n => n.id !== notifId));
-        }, 4500);
+        if (desktopNotificationsRef.current) {
+          showSystemNotification({
+            title: senderTitle,
+            body: bodyText,
+            icon: avatar || '/logo.png',
+            chatId: c._id
+          });
+        }
       }
     });
 
     prevLastMsgMapRef.current = currentMap;
   }, [chats, user?._id]);
+
+  // Update browser tab title with live unread message count like WhatsApp Web
+  useEffect(() => {
+    if (!user?._id) {
+      document.title = 'Cosmify';
+      return;
+    }
+    const archived = new Set(user.archivedChats || []);
+    const unreadTotal = chats.reduce((sum, c) => {
+      if (archived.has(c._id)) return sum;
+      return sum + (c.unreadCounts?.[user._id] || 0);
+    }, 0);
+    document.title = unreadTotal > 0 ? `(${unreadTotal > 99 ? '99+' : unreadTotal}) Cosmify` : 'Cosmify';
+  }, [chats, user?._id, user?.archivedChats]);
+
+  // Open target conversation when user clicks an OS / Service Worker notification
+  useEffect(() => {
+    if (chats.length === 0) return;
+
+    const openChatById = (chatId) => {
+      if (!chatId) return;
+      const found = chats.find((c) => c._id === chatId);
+      if (found) {
+        setSelectedChat(found);
+      }
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const queryChat = params.get('chat');
+      if (queryChat) {
+        openChatById(queryChat);
+        params.delete('chat');
+        const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+
+    const handleCustomOpen = (e) => openChatById(e.detail?.chatId);
+    const handleSwMessage = (e) => {
+      if (e.data?.type === 'OPEN_CHAT') openChatById(e.data.chatId);
+    };
+
+    window.addEventListener('cosmify-open-chat', handleCustomOpen);
+    navigator.serviceWorker?.addEventListener?.('message', handleSwMessage);
+    return () => {
+      window.removeEventListener('cosmify-open-chat', handleCustomOpen);
+      navigator.serviceWorker?.removeEventListener?.('message', handleSwMessage);
+    };
+  }, [chats]);
 
   // Theme application: Apply theme class to document.body
   useEffect(() => {

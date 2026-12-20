@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { useChat } from '../context/ChatContext';
 import { db } from '../firebase';
@@ -7,6 +7,7 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   updateDoc,
@@ -35,21 +36,51 @@ import {
   Zap,
   Scale,
   Hash,
-  Shuffle
+  Shuffle,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Share2
 } from 'lucide-react';
 import { ARCADE_GAMES, createGamePayload } from '../utils/games';
+import { BLOCKED_AVATAR_URL, getChatBlockState } from '../utils/chatActions';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
 
 export const FindPeopleHub = ({ onSwitchToChat }) => {
-  const { user, chats, setSelectedChat } = useChat();
+  const { user, chats, setSelectedChat, updateSettings } = useChat();
+  const [subTab, setSubTab] = useState('connections'); // 'connections' | 'discover'
+  const [connFilter, setConnFilter] = useState('all'); // 'all' | 'online' | 'groups'
+  const [discoverFilter, setDiscoverFilter] = useState('all'); // 'all' | 'online' | 'new'
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [directoryUsers, setDirectoryUsers] = useState([]);
+  const [loadingDirectory, setLoadingDirectory] = useState(false);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   const cleanDigits = search.replace(/\D/g, '');
   const showDirectorySearch = cleanDigits.length === 10;
+
+  const fetchDirectoryUsers = useCallback(async () => {
+    if (!user?._id || !db) return;
+    setLoadingDirectory(true);
+    try {
+      const snap = await getDocs(query(collection(db, 'users'), limit(120)));
+      const list = snap.docs
+        .map((d) => ({ ...d.data(), _id: d.id }))
+        .filter((u) => u._id !== user._id && (u.username || u.phone));
+      setDirectoryUsers(list);
+    } catch (err) {
+      console.error('Failed to load Cosmify directory:', err);
+    } finally {
+      setLoadingDirectory(false);
+    }
+  }, [user?._id]);
+
+  useEffect(() => {
+    fetchDirectoryUsers();
+  }, [fetchDirectoryUsers]);
 
   const handleSearch = async (queryText) => {
     setSearch(queryText);
@@ -69,7 +100,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
       const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
       const combined = [...snap1.docs, ...snap2.docs].map((d) => ({ ...d.data(), _id: d.id }));
       const results = Array.from(new Map(combined.map((u) => [u._id, u])).values()).filter(
-        (u) => u._id !== user?._id
+        (u) => u._id !== user?._id && !u.hideFromDiscovery
       );
       setSearchResults(results);
     } catch (err) {
@@ -138,25 +169,99 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
     setTimeout(() => setCopiedId(false), 1800);
   };
 
+  const handleShareInvite = async () => {
+    if (!user?.phone) return;
+    const shareText = `Chat with me on Cosmify! My Cosmify ID is ${user.phone}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Cosmify Invite', text: shareText });
+        return;
+      } catch {
+        // Fallback to copy if share sheet dismissed/unsupported
+      }
+    }
+    navigator.clipboard.writeText(shareText);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 1800);
+  };
+
+  const chatByOtherId = useMemo(() => {
+    const map = new Map();
+    chats.forEach((c) => {
+      if (!c.isGroup && c.otherParticipant?._id) {
+        map.set(c.otherParticipant._id, c);
+      }
+    });
+    return map;
+  }, [chats]);
+
   const matchingChats = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const digits = search.replace(/\D/g, '');
     return chats.filter((chat) => {
+      if (connFilter === 'groups' && !chat.isGroup) return false;
+      if (connFilter === 'online') {
+        if (chat.isGroup) return false;
+        const { isHardBlockedByOther } = getChatBlockState(chat, user, chat.otherParticipant);
+        if (isHardBlockedByOther || chat.otherParticipant?.status !== 'online' || chat.otherParticipant?.lastSeenPrivacy === 'nobody') {
+          return false;
+        }
+      }
       if (!q) return true;
       const name = chat.isGroup ? (chat.groupName || '') : (chat.otherParticipant?.username || '');
-      const phone = chat.otherParticipant?.phone || '';
+      const { isHardBlockedByOther } = getChatBlockState(chat, user, chat.otherParticipant);
+      const phone = isHardBlockedByOther ? '' : (chat.otherParticipant?.phone || '');
       const lastText = chat.lastMessage?.text || '';
       return (
         name.toLowerCase().includes(q) ||
-        phone.includes(q.replace(/\D/g, '') || '__nomatch__') ||
+        (digits && phone.includes(digits)) ||
         lastText.toLowerCase().includes(q)
       );
     });
-  }, [chats, search]);
+  }, [chats, search, connFilter, user]);
+
+  const discoverPeople = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const digits = search.replace(/\D/g, '');
+
+    return directoryUsers
+      .filter((u) => {
+        if (u.hideFromDiscovery) return false;
+        const existing = chatByOtherId.get(u._id);
+        const { isHardBlockedByOther } = getChatBlockState(existing, user, u);
+        if (isHardBlockedByOther) return false;
+
+        if (discoverFilter === 'online') {
+          if (u.status !== 'online' || u.lastSeenPrivacy === 'nobody') return false;
+        } else if (discoverFilter === 'new') {
+          if (existing) return false;
+        }
+
+        if (!q) return true;
+        return (
+          (u.username || '').toLowerCase().includes(q) ||
+          (digits && ((u.phone || '').includes(digits) || (u.secondaryPhone || '').includes(digits))) ||
+          (u.mood || '').toLowerCase().includes(q) ||
+          (u.bio || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aOn = a.status === 'online' && a.lastSeenPrivacy !== 'nobody' ? 1 : 0;
+        const bOn = b.status === 'online' && b.lastSeenPrivacy !== 'nobody' ? 1 : 0;
+        if (bOn !== aOn) return bOn - aOn;
+        return (a.username || '').localeCompare(b.username || '');
+      });
+  }, [directoryUsers, chatByOtherId, user, discoverFilter, search]);
+
+  const visibleDirectoryCount = useMemo(
+    () => directoryUsers.filter((u) => !u.hideFromDiscovery).length,
+    [directoryUsers]
+  );
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {/* Search Bar Header */}
-      <div className="px-4 md:px-5 pt-4 pb-3 border-b border-neo-border space-y-2.5 flex-shrink-0">
+      {/* Search Bar & Sub-Tab Switcher Header */}
+      <div className="px-4 md:px-5 pt-4 pb-3 border-b border-neo-border space-y-3 flex-shrink-0">
         <div className="relative group">
           <div className="relative flex items-center h-[44px] bg-neo-bg/70 border border-neo-border rounded-full px-4 group-focus-within:border-neo-primary transition-all">
             <Search
@@ -167,7 +272,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
               type="text"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search name or 10-digit ID..."
+              placeholder={subTab === 'discover' ? 'Search Cosmify people by name or ID...' : 'Search connections or 10-digit ID...'}
               autoFocus
               className="flex-1 bg-transparent border-none focus:ring-0 outline-none px-3 py-1.5 text-[13px] md:text-[14px] text-neo-text placeholder:text-neo-text-dim font-light"
             />
@@ -186,9 +291,35 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
             )}
           </div>
         </div>
-        <p className="px-1 text-[10px] text-neo-text-dim font-medium">
-          Enter a full <span className="text-neo-primary font-bold">10-digit Cosmify ID</span> to discover new users, or search existing chats.
-        </p>
+
+        {/* Two Sub-Tabs: Your Connections | Find New */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-neo-bg/80 border border-neo-border">
+          {[
+            { id: 'connections', label: `Your Connections (${chats.length})` },
+            { id: 'discover', label: `Find New (${visibleDirectoryCount})` }
+          ].map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`relative py-2 px-2 rounded-xl text-[11px] font-black uppercase tracking-wide transition-colors ${
+                  active ? 'text-slate-950' : 'text-neo-text-dim hover:text-neo-text'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="findSubTabPill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="absolute inset-0 rounded-xl bg-amber-400 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10 truncate block">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Results Body */}
@@ -203,7 +334,10 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
                 <div className="w-6 h-6 border-2 border-neo-primary border-t-transparent rounded-full animate-spin" />
               </div>
             ) : searchResults.length > 0 ? (
-              searchResults.map((u, idx) => (
+              searchResults.map((u, idx) => {
+                const relatedChat = chats.find((c) => !c.isGroup && c.otherParticipant?._id === u._id);
+                const { isHardBlockedByOther } = getChatBlockState(relatedChat, user, u);
+                return (
                 <motion.button
                   key={u._id}
                   type="button"
@@ -217,7 +351,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
                 >
                   <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-neo-border group-hover:border-neo-primary flex-shrink-0 transition-colors">
                     <img
-                      src={u.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.username}`}
+                      src={isHardBlockedByOther ? BLOCKED_AVATAR_URL : (u.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.username}`)}
                       alt={u.username}
                       className="w-full h-full object-cover"
                     />
@@ -228,14 +362,15 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
                       {u.isPremium && <CheckCircle2 size={13} className="text-blue-500 flex-shrink-0" />}
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] text-neo-text-dim font-bold">
-                      <Phone size={10} /> {u.phone}
+                      <Phone size={10} /> {isHardBlockedByOther ? 'Hidden' : u.phone}
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-neo-primary text-black text-[10px] font-black uppercase flex-shrink-0">
                     Chat
                   </span>
                 </motion.button>
-              ))
+                );
+              })
             ) : (
               <p className="text-center text-neo-text-dim text-xs py-4 bg-neo-bg/40 rounded-2xl border border-neo-border">
                 No user found with ID {cleanDigits}
@@ -244,98 +379,303 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
           </div>
         )}
 
-        {/* Quick Share Own ID Card */}
-        {user?.phone && !search && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 26 }}
-            className="p-3.5 rounded-3xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-between gap-3 shadow-sm"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-2xl bg-amber-500 flex items-center justify-center text-slate-950 flex-shrink-0 shadow-md shadow-amber-500/25">
-                <UserSearch size={17} />
+        {/* Visibility Control Card: Hide Me From Others + Quick Share ID */}
+        {!search && (
+          <div className="space-y-2.5">
+            <div className={`p-3.5 rounded-3xl border flex items-center justify-between gap-3 transition-colors ${
+              user?.hideFromDiscovery
+                ? 'bg-rose-500/15 border-rose-400/45'
+                : 'bg-emerald-500/10 border-emerald-400/35'
+            }`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`w-9 h-9 rounded-2xl flex items-center justify-center flex-shrink-0 ${
+                  user?.hideFromDiscovery ? 'bg-rose-500 text-white' : 'bg-emerald-400 text-slate-950'
+                }`}>
+                  {user?.hideFromDiscovery ? <EyeOff size={17} /> : <Eye size={17} />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-neo-text truncate">
+                    {user?.hideFromDiscovery ? 'Hidden From Others' : 'Visible in Find New'}
+                  </p>
+                  <p className="text-[10px] text-neo-text-dim truncate">
+                    {user?.hideFromDiscovery
+                      ? 'Others cannot browse you in Find New'
+                      : 'Cosmify users can discover & chat with you'}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Share Your ID</p>
-                <p className="text-xs font-mono font-bold text-neo-text truncate">{user.phone}</p>
-              </div>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                onClick={() => updateSettings({ hideFromDiscovery: !user?.hideFromDiscovery })}
+                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex-shrink-0 shadow ${
+                  user?.hideFromDiscovery
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-rose-500 text-white'
+                }`}
+              >
+                {user?.hideFromDiscovery ? 'Show Me' : 'Hide Me'}
+              </motion.button>
             </div>
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={handleCopyMyId}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 flex-shrink-0 shadow-md shadow-amber-500/25"
-            >
-              {copiedId ? <Check size={12} /> : <Copy size={12} />}
-              {copiedId ? 'Copied' : 'Copy'}
-            </motion.button>
-          </motion.div>
+
+            {subTab === 'connections' && user?.phone && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-3.5 rounded-3xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-between gap-2.5 shadow-sm"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-amber-500 flex items-center justify-center text-slate-950 flex-shrink-0 shadow-md shadow-amber-500/25">
+                    <UserSearch size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Share Your ID</p>
+                    <p className="text-xs font-mono font-bold text-neo-text truncate">{user.phone}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    onClick={handleCopyMyId}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow"
+                  >
+                    {copiedId ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedId ? 'Copied' : 'Copy'}
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    onClick={handleShareInvite}
+                    title="Share Invite"
+                    className="p-1.5 rounded-xl bg-neo-surface border border-neo-border hover:border-amber-400 text-neo-text"
+                  >
+                    <Share2 size={14} />
+                  </motion.button>
+                </div>
+              </motion.div>
+            )}
+          </div>
         )}
 
-        {/* Existing Contacts / Matching Chats */}
-        <div className="space-y-2">
-          <p className="px-1 text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
-            {search ? `Matching Conversations (${matchingChats.length})` : `Your Contacts & Groups (${matchingChats.length})`}
-          </p>
-          {matchingChats.length > 0 ? (
-            <div className="space-y-1.5">
-              {matchingChats.map((chat, idx) => {
-                const other = chat.otherParticipant;
-                return (
-                  <motion.button
-                    key={chat._id}
-                    type="button"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{
-                      type: 'spring',
-                      stiffness: 380,
-                      damping: 28,
-                      delay: Math.min(idx * 0.03, 0.24)
-                    }}
-                    whileHover={{ x: 4, scale: 1.01 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => {
-                      setSelectedChat(chat);
-                      onSwitchToChat?.();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-neo-bg/65 hover:bg-neo-surface border border-neo-border/60 hover:border-neo-primary/60 flex items-center gap-3 text-left transition-colors shadow-sm"
-                  >
-                    <img
-                      src={
-                        chat.isGroup
-                          ? (chat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${chat.groupSeed || chat._id}`)
-                          : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)
-                      }
-                      alt=""
-                      className="w-10 h-10 rounded-full object-cover border-2 border-neo-primary/35 flex-shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-neo-text truncate flex items-center gap-1.5">
-                        {chat.isGroup && <Users size={12} className="text-neo-primary flex-shrink-0" />}
-                        <span className="truncate">
-                          {chat.isGroup ? chat.groupName : (other?.username || other?.phone || 'User')}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-neo-text-dim truncate">
-                        {chat.isGroup ? `${chat.participantIds?.length || 0} members` : (other?.phone || 'Cosmify Contact')}
-                      </p>
-                    </div>
-                    <MessageSquare size={15} className="text-neo-cyan flex-shrink-0" />
-                  </motion.button>
-                );
-              })}
-            </div>
-          ) : (
-            !showDirectorySearch && (
-              <p className="text-center text-xs text-neo-text-dim py-6">
-                No matching contacts. Type a full 10-digit ID above to find someone new!
+        {/* SUB-VIEW 1: YOUR CONNECTIONS */}
+        {subTab === 'connections' ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                {search ? `Matching Connections (${matchingChats.length})` : `Your Connections (${matchingChats.length})`}
               </p>
-            )
-          )}
-        </div>
+              <div className="flex items-center gap-1">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'online', label: 'Online' },
+                  { id: 'groups', label: 'Groups' }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setConnFilter(f.id)}
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border transition-colors ${
+                      connFilter === f.id
+                        ? 'bg-amber-400 text-slate-950 border-amber-400'
+                        : 'bg-neo-surface border-neo-border text-neo-text-dim hover:text-neo-text'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {matchingChats.length > 0 ? (
+              <div className="space-y-1.5">
+                {matchingChats.map((chat, idx) => {
+                  const other = chat.otherParticipant;
+                  const { isBlockedByMe, isHardBlockedByOther } = getChatBlockState(chat, user, other);
+                  const isOnline = !chat.isGroup && !isHardBlockedByOther && other?.status === 'online' && other?.lastSeenPrivacy !== 'nobody';
+                  return (
+                    <motion.button
+                      key={chat._id}
+                      type="button"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 380,
+                        damping: 28,
+                        delay: Math.min(idx * 0.03, 0.24)
+                      }}
+                      whileHover={{ x: 4, scale: 1.01 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => {
+                        setSelectedChat(chat);
+                        onSwitchToChat?.();
+                      }}
+                      className="w-full p-3 rounded-2xl bg-neo-bg/65 hover:bg-neo-surface border border-neo-border/60 hover:border-neo-primary/60 flex items-center gap-3 text-left transition-colors shadow-sm"
+                    >
+                      <div className="relative flex-shrink-0">
+                        <img
+                          src={
+                            chat.isGroup
+                              ? (chat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${chat.groupSeed || chat._id}`)
+                              : isHardBlockedByOther
+                                ? BLOCKED_AVATAR_URL
+                                : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)
+                          }
+                          alt=""
+                          className="w-10 h-10 rounded-full object-cover border-2 border-neo-primary/35"
+                        />
+                        {isOnline && (
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-neo-surface" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-neo-text truncate flex items-center gap-1.5">
+                          {chat.isGroup && <Users size={12} className="text-neo-primary flex-shrink-0" />}
+                          <span className="truncate">
+                            {chat.isGroup ? chat.groupName : (other?.username || (isHardBlockedByOther ? 'Cosmify User' : (other?.phone || 'User')))}
+                          </span>
+                          {isBlockedByMe && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[9px] font-black uppercase">
+                              Blocked
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-neo-text-dim truncate">
+                          {chat.isGroup
+                            ? `${chat.participantIds?.length || 0} members`
+                            : isHardBlockedByOther
+                              ? 'Cosmify Contact'
+                              : (other?.mood || other?.phone || 'Cosmify Contact')}
+                        </p>
+                      </div>
+                      <MessageSquare size={15} className="text-neo-cyan flex-shrink-0" />
+                    </motion.button>
+                  );
+                })}
+              </div>
+            ) : (
+              !showDirectorySearch && (
+                <div className="text-center py-6 space-y-2">
+                  <p className="text-xs text-neo-text-dim">
+                    No matching connections found.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('discover')}
+                    className="px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider"
+                  >
+                    Browse Find New →
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+        ) : (
+          /* SUB-VIEW 2: FIND NEW (ALL PEOPLE ON COSMIFY) */
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-1">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'online', label: 'Online' },
+                  { id: 'new', label: 'New Only' }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setDiscoverFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border transition-colors ${
+                      discoverFilter === f.id
+                        ? 'bg-amber-400 text-slate-950 border-amber-400'
+                        : 'bg-neo-surface border-neo-border text-neo-text-dim hover:text-neo-text'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={fetchDirectoryUsers}
+                disabled={loadingDirectory}
+                className="p-1.5 rounded-full bg-neo-surface border border-neo-border hover:border-amber-400 text-neo-text-dim hover:text-neo-text disabled:opacity-50"
+                title="Refresh Cosmify Directory"
+              >
+                <RefreshCw size={13} className={loadingDirectory ? 'animate-spin text-amber-400' : ''} />
+              </button>
+            </div>
+
+            {loadingDirectory && directoryUsers.length === 0 ? (
+              <div className="flex justify-center py-8">
+                <div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : discoverPeople.length > 0 ? (
+              <div className="space-y-1.5">
+                {discoverPeople.map((u, idx) => {
+                  const existingChat = chatByOtherId.get(u._id);
+                  const isOnline = u.status === 'online' && u.lastSeenPrivacy !== 'nobody';
+                  return (
+                    <motion.button
+                      key={u._id}
+                      type="button"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 380,
+                        damping: 28,
+                        delay: Math.min(idx * 0.025, 0.22)
+                      }}
+                      whileHover={{ x: 4, scale: 1.01 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => handleStartChat(u)}
+                      className="w-full p-3 rounded-2xl bg-neo-bg/65 hover:bg-neo-surface border border-neo-border/60 hover:border-amber-400/60 flex items-center gap-3 text-left transition-colors shadow-sm"
+                    >
+                      <div className="relative flex-shrink-0">
+                        <img
+                          src={u.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.username || 'user'}`}
+                          alt=""
+                          className="w-10 h-10 rounded-full object-cover border-2 border-neo-border"
+                        />
+                        {isOnline && (
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-neo-surface" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-neo-text truncate">
+                            {u.username || 'Cosmify User'}
+                          </span>
+                          {u.isPremium && <CheckCircle2 size={12} className="text-blue-500 flex-shrink-0" />}
+                          {u.mood && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-neo-primary/15 text-neo-primary text-[9px] font-bold truncate max-w-[90px]">
+                              {u.mood}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-neo-text-dim truncate">
+                          {u.bio || u.phone || 'On Cosmify'}
+                        </p>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex-shrink-0 ${
+                        existingChat
+                          ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                          : 'bg-amber-400 text-slate-950'
+                      }`}>
+                        {existingChat ? 'Connected' : 'Chat'}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-center text-xs text-neo-text-dim py-8">
+                No people matched your filter in Find New.
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -353,7 +693,8 @@ export const OrbitHub = ({ onSwitchToChat }) => {
     }
     chats.forEach((chat) => {
       const other = chat.otherParticipant;
-      if (!chat.isGroup && other?.activeStory && other.activeStory.expiresAtMs > now) {
+      const { isHardBlockedByOther } = getChatBlockState(chat, user, other);
+      if (!chat.isGroup && !isHardBlockedByOther && other?.activeStory && other.activeStory.expiresAtMs > now) {
         list.push({ owner: other, story: other.activeStory, chat });
       }
     });
@@ -362,13 +703,13 @@ export const OrbitHub = ({ onSwitchToChat }) => {
 
   const onlineFriends = useMemo(
     () =>
-      chats.filter(
-        (c) =>
-          !c.isGroup &&
-          c.otherParticipant &&
-          (c.otherParticipant.status === 'online' || c.otherParticipant.mood)
-      ),
-    [chats]
+      chats.filter((c) => {
+        if (c.isGroup || !c.otherParticipant) return false;
+        const { isHardBlockedByOther } = getChatBlockState(c, user, c.otherParticipant);
+        if (isHardBlockedByOther) return false;
+        return c.otherParticipant.status === 'online' || c.otherParticipant.mood;
+      }),
+    [chats, user]
   );
 
   const handleSaveStory = async (storyObj) => {

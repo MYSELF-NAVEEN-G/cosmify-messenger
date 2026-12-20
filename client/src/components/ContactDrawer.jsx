@@ -2,7 +2,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 
-const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onClearChat, onDeleteChat }) => {
+import { BLOCKED_AVATAR_URL } from '../utils/chatActions';
+
+const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails = false, onToggleBlock, onClearChat, onDeleteChat }) => {
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   if (!contact) return null;
@@ -49,7 +51,11 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onC
               <div className="relative mb-6 flex flex-col items-center">
                 <div className="w-40 h-40 rounded-full overflow-hidden border-4 border-neo-purple shadow-[0_0_30px_rgba(157,80,187,0.3)] mb-4">
                   <img
-                    src={contact.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${contact.username}`}
+                    src={
+                      hideContactDetails
+                        ? BLOCKED_AVATAR_URL
+                        : (contact.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${contact.username}`)
+                    }
                     alt="Identity"
                     className="w-full h-full object-cover"
                   />
@@ -91,7 +97,7 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onC
                 <div className="flex items-start border-b border-neo-border pb-3">
                   <Info size={18} className="text-neo-text-dim/50 mr-4 mt-1 flex-shrink-0" />
                   <p className="text-[15px] text-neo-text font-light leading-relaxed">
-                    {contact.bio || "Neural link active. No status broadcasted."}
+                    {hideContactDetails ? 'Hidden' : (contact.bio || "Neural link active. No status broadcasted.")}
                   </p>
                 </div>
               </div>
@@ -102,16 +108,20 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onC
                 <div className="flex items-center justify-between border-b border-neo-border pb-3">
                   <div className="flex items-center">
                     <Phone size={18} className="text-neo-text-dim/50 mr-4" />
-                    <span className="text-[18px] text-neo-text font-mono tracking-[0.25em]">{contact.phone}</span>
+                    <span className="text-[18px] text-neo-text font-mono tracking-[0.25em]">
+                      {hideContactDetails ? '••••••••••' : contact.phone}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyPhone}
-                    className="p-1.5 rounded-lg hover:bg-neo-text/10 text-neo-text-dim hover:text-neo-primary transition-colors"
-                    title="Copy ID"
-                  >
-                    {copiedPhone ? <Check size={16} className="text-neo-primary" /> : <Copy size={16} />}
-                  </button>
+                  {!hideContactDetails && (
+                    <button
+                      type="button"
+                      onClick={handleCopyPhone}
+                      className="p-1.5 rounded-lg hover:bg-neo-text/10 text-neo-text-dim hover:text-neo-primary transition-colors"
+                      title="Copy ID"
+                    >
+                      {copiedPhone ? <Check size={16} className="text-neo-primary" /> : <Copy size={16} />}
+                    </button>
+                  )}
                 </div>
               </div>
 

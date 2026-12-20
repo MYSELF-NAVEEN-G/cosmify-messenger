@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cosmify-v3';
+const CACHE_NAME = 'cosmify-v4';
 const ASSETS = [
   '/',
   '/index.html',
@@ -50,5 +50,30 @@ self.addEventListener('fetch', (event) => {
         return networkResponse;
       })
       .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/index.html')))
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const chatId = event.notification.data?.chatId || '';
+  const targetUrl = event.notification.data?.url || '/';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if ('focus' in client) {
+            client.focus();
+            if (chatId) {
+              client.postMessage({ type: 'OPEN_CHAT', chatId });
+            }
+            return;
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+      })
   );
 });

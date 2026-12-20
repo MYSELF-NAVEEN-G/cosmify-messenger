@@ -13,6 +13,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { useChat } from './ChatContext';
+import { showSystemNotification } from '../utils/notifications';
 
 const CallContext = createContext();
 
@@ -127,6 +128,7 @@ export const CallProvider = ({ children }) => {
   const handledCallIdsRef = useRef(new Set());
   const isMutedRef = useRef(false);
   const blockedUsersRef = useRef([]);
+  const desktopNotificationsRef = useRef(true);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -138,7 +140,8 @@ export const CallProvider = ({ children }) => {
 
   useEffect(() => {
     blockedUsersRef.current = Array.isArray(user?.blockedUsers) ? user.blockedUsers : [];
-  }, [user?.blockedUsers]);
+    desktopNotificationsRef.current = user?.desktopNotifications !== false;
+  }, [user?.blockedUsers, user?.desktopNotifications]);
 
   const stopRingtone = useCallback(() => {
     if (ringtoneIntervalRef.current) {
@@ -377,6 +380,17 @@ export const CallProvider = ({ children }) => {
               }
             });
             startRingtone();
+
+            if (desktopNotificationsRef.current && (document.hidden || !document.hasFocus())) {
+              showSystemNotification({
+                title: call.callerName || 'Cosmify User',
+                body: call.callType === 'video' ? '📹 Incoming video call...' : '📞 Incoming voice call...',
+                icon: call.callerAvatar || '/logo.png',
+                tag: `call_${call.callId}`,
+                chatId: change.doc.id,
+                requireInteraction: true
+              });
+            }
 
             unsubCallRef.current = onSnapshot(doc(db, 'conversations', change.doc.id), (snap) => {
               const latestCall = snap.data()?.activeCall;

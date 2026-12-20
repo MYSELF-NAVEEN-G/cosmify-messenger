@@ -37,7 +37,18 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
-import { toggleUserBlock, toggleChatArrayPreference, deleteConversation } from '../utils/chatActions';
+import {
+  toggleUserBlock,
+  toggleChatArrayPreference,
+  deleteConversation,
+  BLOCKED_AVATAR_URL,
+  getChatBlockState
+} from '../utils/chatActions';
+import {
+  getNotificationPermission,
+  requestBrowserNotificationPermission,
+  showSystemNotification
+} from '../utils/notifications';
 
 const formatChatTime = (ts) => {
   if (!ts) return '';
@@ -73,6 +84,36 @@ const ChatList = ({ onOpenFindPeople }) => {
   const [draftTick, setDraftTick] = useState(0);
   const [actionChat, setActionChat] = useState(null);
   const [deletingChat, setDeletingChat] = useState(false);
+  const [notifPermission, setNotifPermission] = useState(() => getNotificationPermission());
+  const [notifDismissed, setNotifDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('cosmify_notif_banner_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleEnableNotifications = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPermission(res);
+    if (res === 'granted') {
+      await updateSettings({ desktopNotifications: true });
+      showSystemNotification({
+        title: 'Cosmify Notifications Active',
+        body: 'You will now receive message & call alerts.',
+        icon: '/logo.png'
+      });
+    }
+  };
+
+  const dismissNotifBanner = () => {
+    setNotifDismissed(true);
+    try {
+      localStorage.setItem('cosmify_notif_banner_dismissed', '1');
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const longPressTimerRef = useRef(null);
   const longPressOriginRef = useRef(null);
@@ -116,8 +157,6 @@ const ChatList = ({ onOpenFindPeople }) => {
       clearLongPress();
     }
   };
-
-  const blockedSet = useMemo(() => new Set(user?.blockedUsers || []), [user?.blockedUsers]);
 
   useEffect(() => {
     const refreshDrafts = () => setDraftTick((t) => t + 1);
@@ -227,7 +266,8 @@ const ChatList = ({ onOpenFindPeople }) => {
     }
     chats.forEach((chat) => {
       const other = chat.otherParticipant;
-      if (!chat.isGroup && other?.activeStory && other.activeStory.expiresAtMs > now) {
+      const { isHardBlockedByOther } = getChatBlockState(chat, user, other);
+      if (!chat.isGroup && !isHardBlockedByOther && other?.activeStory && other.activeStory.expiresAtMs > now) {
         list.push({ owner: other, story: other.activeStory, chat });
       }
     });
@@ -360,6 +400,35 @@ const ChatList = ({ onOpenFindPeople }) => {
           </div>
         )}
 
+        {/* Enable Push / System Notifications Banner */}
+        {notifPermission === 'default' && !notifDismissed && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/40">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell size={14} className="text-emerald-400 flex-shrink-0" />
+              <span className="text-[11px] font-semibold text-neo-text truncate">
+                Get notifications
+              </span>
+            </div>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                className="px-2.5 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[10px] font-black uppercase tracking-wider"
+              >
+                Allow
+              </button>
+              <button
+                type="button"
+                onClick={dismissNotifBanner}
+                title="Dismiss"
+                className="p-1 rounded-full text-neo-text-dim hover:text-neo-text"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {[
@@ -483,7 +552,7 @@ const ChatList = ({ onOpenFindPeople }) => {
               const unreadCount = chat.unreadCounts?.[user._id] || 0;
               const isPinned = pinnedIds.has(chat._id);
               const isMuted = mutedIds.has(chat._id);
-              const isBlockedByMe = !chat.isGroup && Boolean(other?._id && blockedSet.has(other._id));
+              const { isBlockedByMe, isHardBlockedByOther } = getChatBlockState(chat, user, other);
               let draftText = '';
               try {
                 // draftTick dependency triggers fresh read when drafts change
@@ -492,7 +561,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                 draftText = '';
               }
 
-              const typingEntries = chat.typing ? Object.entries(chat.typing) : [];
+              const typingEntries = !isHardBlockedByOther && chat.typing ? Object.entries(chat.typing) : [];
               const activeTyper = typingEntries.find(([uid, ts]) => uid !== user._id && typeof ts === 'number' && nowMs - ts < 5000);
 
               return (
@@ -548,11 +617,13 @@ const ChatList = ({ onOpenFindPeople }) => {
                     <img
                       src={chat.isGroup
                         ? (chat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${chat.groupSeed || chat._id}`)
-                        : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)}
+                        : isHardBlockedByOther
+                          ? BLOCKED_AVATAR_URL
+                          : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)}
                       alt="Identity"
                       className="w-full h-full object-cover"
                     />
-                    {!chat.isGroup && other?.status === 'online' && other?.lastSeenPrivacy !== 'nobody' && (
+                    {!chat.isGroup && !isHardBlockedByOther && other?.status === 'online' && other?.lastSeenPrivacy !== 'nobody' && (
                       <>
                         <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 bg-emerald-400/70 rounded-full animate-ping" />
                         <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 bg-emerald-400 rounded-full ring-2 ring-neo-surface" />
@@ -572,7 +643,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                         ) : other?.isPremium ? (
                           <div className="bg-white px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm border border-black/5">
                             <h4 className="font-bold text-[13px] text-black truncate max-w-[130px]">
-                              {chat.isGroup ? chat.groupName : (other?.username || other?.phone)}
+                              {chat.isGroup ? chat.groupName : (other?.username || (isHardBlockedByOther ? 'Cosmify User' : other?.phone))}
                             </h4>
                             <CheckCircle2 size={13} className="text-blue-500 fill-blue-500/10 shrink-0" />
                           </div>
@@ -582,14 +653,14 @@ const ChatList = ({ onOpenFindPeople }) => {
                             <span className="truncate">
                               {chat.isGroup
                                 ? chat.groupName
-                                : (other?.username || (other?.phone ? `ID: ${other.phone}` : 'Unknown User'))}
+                                : (other?.username || (isHardBlockedByOther ? 'Cosmify User' : (other?.phone ? `ID: ${other.phone}` : 'Unknown User')))}
                             </span>
                             {isBlockedByMe && (
                               <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[9px] font-black uppercase text-rose-400 flex-shrink-0">
                                 Blocked
                               </span>
                             )}
-                            {!chat.isGroup && !isBlockedByMe && other?.mood && (
+                            {!chat.isGroup && !isBlockedByMe && !isHardBlockedByOther && other?.mood && (
                               <span
                                 title={other.mood}
                                 className="px-1.5 py-0.5 rounded-full bg-neo-primary/15 text-[10px] font-bold text-neo-primary flex-shrink-0"
@@ -701,10 +772,10 @@ const ChatList = ({ onOpenFindPeople }) => {
           const isMutedTarget = mutedIds.has(target._id);
           const isArchivedTarget = archivedIds.has(target._id);
           const unreadTarget = (target.unreadCounts?.[user?._id] || 0) > 0;
-          const isBlockedTarget = !target.isGroup && Boolean(other?._id && blockedSet.has(other._id));
+          const { isBlockedByMe: isBlockedTarget, isHardBlockedByOther: isHardBlockedTarget } = getChatBlockState(target, user, other);
           const displayName = target.isGroup
             ? target.groupName
-            : (other?.username || other?.phone || 'Conversation');
+            : (other?.username || (isHardBlockedTarget ? 'Cosmify User' : other?.phone) || 'Conversation');
 
           const handleToggleUnread = async () => {
             await updateDoc(doc(db, 'conversations', target._id), {
@@ -758,7 +829,9 @@ const ChatList = ({ onOpenFindPeople }) => {
                       src={
                         target.isGroup
                           ? (target.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${target.groupSeed || target._id}`)
-                          : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)
+                          : isHardBlockedTarget
+                            ? BLOCKED_AVATAR_URL
+                            : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)
                       }
                       alt=""
                       className="w-10 h-10 rounded-full object-cover border border-neo-border flex-shrink-0"
@@ -766,7 +839,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                     <div className="min-w-0">
                       <p className="text-sm font-black text-neo-text truncate">{displayName}</p>
                       <p className="text-[11px] text-neo-text-dim truncate">
-                        {target.isGroup ? `${target.participantIds?.length || 0} members` : (other?.phone || 'Direct Chat')}
+                        {target.isGroup ? `${target.participantIds?.length || 0} members` : (isHardBlockedTarget ? 'Direct Chat' : (other?.phone || 'Direct Chat'))}
                       </p>
                     </div>
                   </div>
