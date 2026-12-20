@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 
-import { BLOCKED_AVATAR_URL } from '../utils/chatActions';
+import { BLOCKED_AVATAR_URL, hasBlueId } from '../utils/chatActions';
 
 const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails = false, onToggleBlock, onClearChat, onDeleteChat }) => {
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -70,7 +70,7 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
                     <UserX size={14} className="text-red-500" />
                     <span className="text-[10px] font-black text-red-500 uppercase tracking-widest">Banned User</span>
                   </motion.div>
-                ) : contact.isPremium && (
+                ) : hasBlueId(contact) && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}

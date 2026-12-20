@@ -11,6 +11,7 @@ import {
   where, getDocs, arrayUnion, arrayRemove, writeBatch, serverTimestamp
 } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
+import { hasBlueId } from '../utils/chatActions';
 
 const GroupInfoDrawer = ({ isOpen, onClose }) => {
   const { selectedChat, user, chats, setSelectedChat } = useChat();
@@ -468,7 +469,7 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
                           <UserX size={10} className="text-red-500" />
                           <span className="text-[8px] font-black text-red-500 uppercase tracking-tighter">Banned</span>
                         </span>
-                      ) : m.isPremium && (
+                      ) : hasBlueId(m) && (
                         <CheckCircle2 size={12} className="text-blue-500 fill-blue-500/10 shrink-0" />
                       )}
                     </p>

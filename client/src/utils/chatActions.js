@@ -14,6 +14,30 @@ import { db } from '../firebase';
 
 export const BLOCK_MESSAGE_LIMIT = 3;
 
+/**
+ * Normalizes Blue ID verification status from Firestore user fields (`blueIdStatus` and `isPremium`).
+ * Supports manual backend edits like "approved"/"agree" or "rejected"/"disagree" or toggling `isPremium`.
+ */
+export const getBlueIdStatus = (u) => {
+  if (!u) return 'none';
+  const raw = String(u.blueIdStatus || '').trim().toLowerCase();
+  if (['approved', 'agreed', 'agree', 'verified', 'accepted', 'true'].includes(raw)) {
+    return 'approved';
+  }
+  if (['rejected', 'disagreed', 'disagree', 'denied', 'declined', 'false'].includes(raw)) {
+    return 'rejected';
+  }
+  if (u.isPremium === true) {
+    return 'approved';
+  }
+  if (raw === 'pending') {
+    return 'pending';
+  }
+  return 'none';
+};
+
+export const hasBlueId = (u) => getBlueIdStatus(u) === 'approved';
+
 export const BLOCKED_AVATAR_URL =
   'data:image/svg+xml,' +
   encodeURIComponent(

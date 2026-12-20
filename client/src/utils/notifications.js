@@ -25,6 +25,41 @@ export const requestBrowserNotificationPermission = async () => {
   }
 };
 
+let notifSeq = 0;
+
+const toAbsoluteUrl = (pathOrUrl) => {
+  if (typeof window === 'undefined') return pathOrUrl;
+  try {
+    return new URL(pathOrUrl, window.location.origin).href;
+  } catch {
+    return pathOrUrl;
+  }
+};
+
+const isUnsupportedNotificationIcon = (url) => {
+  if (!url || typeof url !== 'string') return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (/^data:image\/svg\+xml/i.test(trimmed)) return true;
+  if (/\.svg(\?|#|$)/i.test(trimmed)) return true;
+  if (/api\.dicebear\.com\/.*\/svg/i.test(trimmed)) return true;
+  return false;
+};
+
+/**
+ * Resolves a notification icon that OS/browser toasts can always render (SVG icons fail on Windows/Android).
+ */
+export const resolveNotificationIcon = (icon) => {
+  const defaultIcon = toAbsoluteUrl('/icon-192.png');
+  if (isUnsupportedNotificationIcon(icon) || icon === '/logo.png') {
+    return defaultIcon;
+  }
+  if (icon.startsWith('/')) {
+    return toAbsoluteUrl(icon);
+  }
+  return icon;
+};
+
 /**
  * Displays a WhatsApp-style OS/device notification via Service Worker (preferred for PWA/mobile)
  * or falls back to window.Notification.
@@ -32,7 +67,7 @@ export const requestBrowserNotificationPermission = async () => {
 export const showSystemNotification = async ({
   title,
   body,
-  icon = '/logo.png',
+  icon = '/icon-192.png',
   tag,
   chatId = '',
   requireInteraction = false
@@ -41,13 +76,19 @@ export const showSystemNotification = async ({
     return false;
   }
 
-  const resolvedTag = tag || (chatId ? `chat_${chatId}` : 'cosmify_alert');
+  // Unique tag per message prevents OS/browser from swallowing or overwriting rapid follow-up messages
+  const resolvedTag = tag || `${chatId ? `chat_${chatId}` : 'cosmify_alert'}_${Date.now()}_${++notifSeq}`;
+  const resolvedIcon = resolveNotificationIcon(icon);
+  const resolvedBadge = toAbsoluteUrl('/notif-badge.png');
+
   const options = {
     body: body || 'New message',
-    icon: icon || '/logo.png',
-    badge: '/logo.png',
+    icon: resolvedIcon,
+    badge: resolvedBadge,
     tag: resolvedTag,
     renotify: true,
+    silent: false,
+    timestamp: Date.now(),
     vibrate: [180, 70, 180],
     requireInteraction,
     data: {

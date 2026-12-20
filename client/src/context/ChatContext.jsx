@@ -1,9 +1,10 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { auth, db, isFirebaseConfigured } from '../firebase';
 import { onAuthStateChanged, signOut, getRedirectResult } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, serverTimestamp, collection, query, orderBy, limit } from 'firebase/firestore';
 import { playNotificationChime } from '../utils/themes';
 import { showSystemNotification } from '../utils/notifications';
+import { getBlueIdStatus } from '../utils/chatActions';
 
 const ChatContext = createContext();
 
@@ -19,7 +20,11 @@ export const ChatProvider = ({ children }) => {
   const [authError, setAuthError] = useState('');
 
   const selectedChatIdRef = useRef(null);
+  const chatsRef = useRef([]);
   const prevLastMsgMapRef = useRef(null);
+  const notifiedMsgIdsRef = useRef(new Set());
+  const msgStreamReadyRef = useRef(false);
+  const msgStreamFailedRef = useRef(false);
   const notificationSoundRef = useRef(true);
   const notificationSoundStyleRef = useRef('classic');
   const desktopNotificationsRef = useRef(true);
@@ -30,6 +35,10 @@ export const ChatProvider = ({ children }) => {
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?._id || null;
   }, [selectedChat?._id]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
 
   useEffect(() => {
     notificationSoundRef.current = user?.notificationSound !== false;
@@ -47,6 +56,7 @@ export const ChatProvider = ({ children }) => {
     }
 
     let unsubUser = null;
+    let unsubBlueRequest = null;
     let unsubAuth = null;
 
     const init = async () => {
@@ -62,9 +72,14 @@ export const ChatProvider = ({ children }) => {
           unsubUser();
           unsubUser = null;
         }
+        if (unsubBlueRequest) {
+          unsubBlueRequest();
+          unsubBlueRequest = null;
+        }
 
         if (firebaseUser) {
           const userRef = doc(db, 'users', firebaseUser.uid);
+          const blueReqRef = doc(db, 'blueStatusRequests', firebaseUser.uid);
           const isPasswordProvider = firebaseUser.providerData?.some(p => p.providerId === 'password')
             && !firebaseUser.providerData?.some(p => p.providerId !== 'password');
 
@@ -99,11 +114,31 @@ export const ChatProvider = ({ children }) => {
             });
             setLoading(false);
           });
+
+          // Sync manual admin decision from blueStatusRequests/{uid} onto user profile
+          unsubBlueRequest = onSnapshot(blueReqRef, (reqSnap) => {
+            if (!reqSnap.exists()) return;
+            const reqData = reqSnap.data() || {};
+            const normalized = getBlueIdStatus({ blueIdStatus: reqData.status });
+            if (normalized === 'approved') {
+              setDoc(userRef, { blueIdStatus: 'approved', isPremium: true }, { merge: true }).catch(console.error);
+            } else if (normalized === 'rejected') {
+              setDoc(userRef, { blueIdStatus: 'rejected', isPremium: false }, { merge: true }).catch(console.error);
+            } else if (normalized === 'pending') {
+              setDoc(userRef, { blueIdStatus: 'pending', isPremium: false }, { merge: true }).catch(console.error);
+            }
+          }, (err) => {
+            if (err?.code !== 'permission-denied') {
+              console.error('Blue request listener error:', err);
+            }
+          });
         } else {
           setUser(null);
           setSelectedChat(null);
           setChats([]);
           prevLastMsgMapRef.current = null;
+          notifiedMsgIdsRef.current.clear();
+          msgStreamReadyRef.current = false;
           setLoading(false);
         }
       });
@@ -114,6 +149,7 @@ export const ChatProvider = ({ children }) => {
     return () => {
       if (unsubAuth) unsubAuth();
       if (unsubUser) unsubUser();
+      if (unsubBlueRequest) unsubBlueRequest();
     };
   }, []);
 
@@ -132,7 +168,127 @@ export const ChatProvider = ({ children }) => {
     });
   }, [chats]);
 
-  // In-app notification detector for incoming background messages
+  const dispatchIncomingNotification = useCallback((chat, senderId, bodyText, uniqueTag) => {
+    if (!user?._id || !chat?._id) return;
+    if (!senderId || senderId === user._id || senderId === 'system') return;
+
+    const isWindowInactive = typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+    const isBackgroundChat = selectedChatIdRef.current !== chat._id;
+    const isMuted = mutedChatsRef.current.includes(chat._id);
+    const isArchived = archivedChatsRef.current.includes(chat._id);
+    const isBlockedSender = !chat.isGroup && blockedUsersRef.current.includes(senderId);
+
+    if (isMuted || isArchived || isBlockedSender || (!isBackgroundChat && !isWindowInactive)) {
+      return;
+    }
+
+    const senderTitle = chat.isGroup
+      ? chat.groupName
+      : (chat.otherParticipant?.username || chat.otherParticipant?.phone || 'New Message');
+    const avatar = chat.isGroup
+      ? chat.groupAvatar
+      : chat.otherParticipant?.avatar;
+
+    if (isBackgroundChat) {
+      const notifId = `${chat._id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setNotification(prev => [
+        ...prev.slice(-2),
+        {
+          id: notifId,
+          chatId: chat._id,
+          title: senderTitle,
+          text: bodyText,
+          avatar,
+          chat
+        }
+      ]);
+
+      setTimeout(() => {
+        setNotification(prev => prev.filter(n => n.id !== notifId));
+      }, 5000);
+    }
+
+    if (notificationSoundRef.current) {
+      playNotificationChime(notificationSoundStyleRef.current);
+    }
+
+    if (desktopNotificationsRef.current) {
+      showSystemNotification({
+        title: senderTitle,
+        body: bodyText,
+        icon: avatar || '/icon-192.png',
+        chatId: chat._id,
+        tag: uniqueTag
+      });
+    }
+  }, [user?._id]);
+
+  // Direct message stream so rapid multi-message bursts from the same user each fire an alert
+  useEffect(() => {
+    if (!user?._id || !db) return;
+
+    notifiedMsgIdsRef.current.clear();
+    msgStreamReadyRef.current = false;
+    msgStreamFailedRef.current = false;
+
+    const q = query(collection(db, 'messages'), orderBy('createdAt', 'desc'), limit(30));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      if (!msgStreamReadyRef.current) {
+        snapshot.docs.forEach((d) => notifiedMsgIdsRef.current.add(d.id));
+        msgStreamReadyRef.current = true;
+        return;
+      }
+
+      const added = snapshot
+        .docChanges()
+        .filter((change) => change.type === 'added' && !notifiedMsgIdsRef.current.has(change.doc.id))
+        .sort((a, b) => {
+          const sa = a.doc.data().createdAt?.seconds || 0;
+          const sb = b.doc.data().createdAt?.seconds || 0;
+          return sa - sb;
+        });
+
+      added.forEach((change) => {
+        const msgId = change.doc.id;
+        notifiedMsgIdsRef.current.add(msgId);
+        if (notifiedMsgIdsRef.current.size > 300) {
+          const first = notifiedMsgIdsRef.current.values().next().value;
+          notifiedMsgIdsRef.current.delete(first);
+        }
+
+        const msg = change.doc.data();
+        const chat = chatsRef.current.find((c) => c._id === msg.conversationId);
+        if (!chat) return;
+
+        const trimmedText = typeof msg.text === 'string' ? msg.text.trim() : '';
+        const bodyText = msg.ghostSeconds
+          ? '👻 Secret message'
+          : trimmedText ||
+            (msg.stickerUrl
+              ? '🧩 Sent a sticker'
+              : msg.imageUrl
+                ? '📷 Photo'
+                : msg.audioUrl
+                  ? '🎤 Voice message'
+                  : msg.game
+                    ? '🎮 Mini-game challenge'
+                    : msg.poll
+                      ? '📊 Poll'
+                      : msg.location
+                        ? '📍 Location'
+                        : 'New message');
+
+        dispatchIncomingNotification(chat, msg.senderId, bodyText, `msg_${msgId}`);
+      });
+    }, (err) => {
+      console.error('Incoming message stream error:', err);
+      msgStreamFailedRef.current = true;
+    });
+
+    return () => unsubscribe();
+  }, [user?._id, dispatchIncomingNotification]);
+
+  // Fallback detector for brand-new conversations not yet in chatsRef when first message arrives
   useEffect(() => {
     if (!user?._id || chats.length === 0) return;
 
@@ -140,8 +296,10 @@ export const ChatProvider = ({ children }) => {
     chats.forEach((c) => {
       const lm = c.lastMessage;
       if (lm) {
-        const ts = lm.createdAt?.seconds || lm.createdAt || '';
-        currentMap[c._id] = `${lm.senderId}:${lm.text}:${ts}`;
+        const tsSec = lm.createdAt?.seconds ?? '';
+        const tsNano = lm.createdAt?.nanoseconds ?? '';
+        const unread = c.unreadCounts?.[user._id] ?? 0;
+        currentMap[c._id] = `${lm.senderId}:${lm.text}:${tsSec}.${tsNano}:${unread}`;
       }
     });
 
@@ -151,64 +309,22 @@ export const ChatProvider = ({ children }) => {
     }
 
     const prevMap = prevLastMsgMapRef.current;
-    const isWindowInactive = typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
 
     chats.forEach((c) => {
       const lm = c.lastMessage;
       if (!lm) return;
       const key = currentMap[c._id];
-      const isNew = prevMap[c._id] !== key;
-      const isFromOther = lm.senderId && lm.senderId !== user._id && lm.senderId !== 'system';
-      const isBackgroundChat = selectedChatIdRef.current !== c._id;
-      const isMuted = mutedChatsRef.current.includes(c._id);
-      const isArchived = archivedChatsRef.current.includes(c._id);
-      const isBlockedSender = !c.isGroup && blockedUsersRef.current.includes(lm.senderId);
+      const isNewChat = !(c._id in prevMap);
+      const isNewMsg = prevMap[c._id] !== key;
 
-      if (isNew && isFromOther && !isMuted && !isArchived && !isBlockedSender && (isBackgroundChat || isWindowInactive)) {
-        const senderTitle = c.isGroup
-          ? c.groupName
-          : (c.otherParticipant?.username || c.otherParticipant?.phone || 'New Message');
-        const avatar = c.isGroup
-          ? c.groupAvatar
-          : c.otherParticipant?.avatar;
+      if (isNewMsg && (isNewChat || !msgStreamReadyRef.current || msgStreamFailedRef.current)) {
         const bodyText = lm.text || 'Sent an attachment';
-
-        if (isBackgroundChat) {
-          const notifId = `${c._id}_${Date.now()}`;
-          setNotification(prev => [
-            ...prev.slice(-2),
-            {
-              id: notifId,
-              chatId: c._id,
-              title: senderTitle,
-              text: bodyText,
-              avatar,
-              chat: c
-            }
-          ]);
-
-          setTimeout(() => {
-            setNotification(prev => prev.filter(n => n.id !== notifId));
-          }, 5000);
-        }
-
-        if (notificationSoundRef.current) {
-          playNotificationChime(notificationSoundStyleRef.current);
-        }
-
-        if (desktopNotificationsRef.current) {
-          showSystemNotification({
-            title: senderTitle,
-            body: bodyText,
-            icon: avatar || '/logo.png',
-            chatId: c._id
-          });
-        }
+        dispatchIncomingNotification(c, lm.senderId, bodyText);
       }
     });
 
     prevLastMsgMapRef.current = currentMap;
-  }, [chats, user?._id]);
+  }, [chats, user?._id, dispatchIncomingNotification]);
 
   // Update browser tab title with live unread message count like WhatsApp Web
   useEffect(() => {
@@ -353,6 +469,8 @@ export const ChatProvider = ({ children }) => {
       setSelectedChat(null);
       setChats([]);
       prevLastMsgMapRef.current = null;
+      notifiedMsgIdsRef.current.clear();
+      msgStreamReadyRef.current = false;
     } catch (error) {
       console.error("Error signing out:", error);
     }

@@ -25,7 +25,8 @@ import {
   clearConversationMessages,
   BLOCK_MESSAGE_LIMIT,
   BLOCKED_AVATAR_URL,
-  getChatBlockState
+  getChatBlockState,
+  hasBlueId
 } from '../utils/chatActions';
 import {
   Send,
@@ -1491,7 +1492,7 @@ const ChatBox = () => {
                   </h4>
                   <UserX size={16} className="text-red-500 shrink-0" />
                 </div>
-              ) : otherParticipant?.isPremium ? (
+              ) : hasBlueId(otherParticipant) ? (
                 <div className="bg-white px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-sm border border-black/5 max-w-full">
                   <h4 className="font-bold text-[14px] md:text-[17px] text-black tracking-tight truncate">
                     {selectedChat?.isGroup

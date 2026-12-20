@@ -1,9 +1,12 @@
-const CACHE_NAME = 'cosmify-v4';
+const CACHE_NAME = 'cosmify-v5';
 const ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/logo.png'
+  '/logo.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/notif-badge.png'
 ];
 
 self.addEventListener('install', (event) => {

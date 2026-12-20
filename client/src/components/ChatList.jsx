@@ -42,7 +42,8 @@ import {
   toggleChatArrayPreference,
   deleteConversation,
   BLOCKED_AVATAR_URL,
-  getChatBlockState
+  getChatBlockState,
+  hasBlueId
 } from '../utils/chatActions';
 import {
   getNotificationPermission,
@@ -640,7 +641,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                               Banned User
                             </h4>
                           </div>
-                        ) : other?.isPremium ? (
+                        ) : hasBlueId(other) ? (
                           <div className="bg-white px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-sm border border-black/5">
                             <h4 className="font-bold text-[13px] text-black truncate max-w-[130px]">
                               {chat.isGroup ? chat.groupName : (other?.username || (isHardBlockedByOther ? 'Cosmify User' : other?.phone))}

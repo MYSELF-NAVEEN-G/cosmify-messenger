@@ -23,6 +23,8 @@ import {
   Zap,
   Activity,
   CheckCircle2,
+  Clock,
+  XCircle,
   Copy,
   Volume2,
   VolumeX,
@@ -30,13 +32,13 @@ import {
 } from 'lucide-react';
 import { useChat } from '../context/ChatContext';
 import { db } from '../firebase';
-import { doc, updateDoc, getDoc } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
 import WallpaperPicker from './WallpaperPicker';
 import { themes, wallpapers, nameColors, soundStyles, playNotificationChime } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
-import { toggleUserBlock } from '../utils/chatActions';
+import { toggleUserBlock, getBlueIdStatus, hasBlueId } from '../utils/chatActions';
 import {
   getNotificationPermission,
   requestBrowserNotificationPermission,
@@ -83,7 +85,13 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const [showSettingsSearch, setShowSettingsSearch] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [copiedId, setCopiedId] = useState(false);
+  const [blueIdReason, setBlueIdReason] = useState(user?.blueIdReason || '');
+  const [blueIdSubmitting, setBlueIdSubmitting] = useState(false);
+  const [blueIdError, setBlueIdError] = useState('');
   const fileInputRef = useRef();
+
+  const blueIdStatus = getBlueIdStatus(user);
+  const isBlueVerified = hasBlueId(user);
 
   // Account settings
   const [secondaryPhone, setSecondaryPhone] = useState(user?.secondaryPhone || '');
@@ -133,6 +141,61 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
       setBlockedUserDetails([]);
     }
   }, [view, user?.blockedUsers]);
+
+  const handleApplyBlueId = async () => {
+    if (!user?._id || !db || isBlueVerified) return;
+    setBlueIdSubmitting(true);
+    setBlueIdError('');
+    const reasonText = blueIdReason.trim() || 'Requesting Blue ID verification';
+    try {
+      await setDoc(doc(db, 'blueStatusRequests', user._id), {
+        userId: user._id,
+        username: user.username || '',
+        phone: user.phone || '',
+        avatar: user.avatar || '',
+        reason: reasonText,
+        status: 'pending',
+        appliedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      await updateDoc(doc(db, 'users', user._id), {
+        blueIdStatus: 'pending',
+        blueIdReason: reasonText,
+        blueIdAppliedAt: serverTimestamp(),
+        blueIdApplicantName: user.username || '',
+        blueIdApplicantPhone: user.phone || '',
+        isPremium: false
+      });
+    } catch (err) {
+      console.error('Blue ID application error:', err);
+      if (err?.code === 'permission-denied') {
+        setBlueIdError('Firestore permission denied for blueStatusRequests. Publish the updated firestore.rules in Firebase Console.');
+      } else {
+        setBlueIdError('Failed to submit application. Please try again.');
+      }
+    } finally {
+      setBlueIdSubmitting(false);
+    }
+  };
+
+  const handleWithdrawBlueId = async () => {
+    if (!user?._id || !db || blueIdStatus !== 'pending') return;
+    setBlueIdSubmitting(true);
+    setBlueIdError('');
+    try {
+      await deleteDoc(doc(db, 'blueStatusRequests', user._id)).catch(() => {});
+      await updateDoc(doc(db, 'users', user._id), {
+        blueIdStatus: 'none',
+        blueIdReason: ''
+      });
+      setBlueIdReason('');
+    } catch (err) {
+      console.error('Withdraw Blue ID error:', err);
+      setBlueIdError('Could not withdraw application.');
+    } finally {
+      setBlueIdSubmitting(false);
+    }
+  };
 
   const handleLogout = async () => {
     try {
@@ -268,6 +331,39 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const mainMenuItems = [
     { id: 'account', icon: Key, title: 'Account', description: 'Security notifications, permanent identity' },
     { id: 'privacy', icon: Lock, title: 'Privacy', description: 'Block contacts, disappearing messages, last seen' },
+    {
+      id: 'blueId',
+      icon: CheckCircle2,
+      title: 'Blue ID Verification',
+      description: blueIdStatus === 'approved'
+        ? 'Verified blue badge active on your profile'
+        : blueIdStatus === 'pending'
+          ? 'Application pending backend review'
+          : blueIdStatus === 'rejected'
+            ? 'Application disagreed — tap to re-apply'
+            : 'Apply for verified Blue ID badge',
+      rightElement: (
+        <span
+          className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider flex-shrink-0 ${
+            blueIdStatus === 'approved'
+              ? 'bg-blue-500/20 text-blue-400'
+              : blueIdStatus === 'pending'
+                ? 'bg-amber-500/20 text-amber-300'
+                : blueIdStatus === 'rejected'
+                  ? 'bg-red-500/20 text-red-400'
+                  : 'bg-neo-primary/15 text-neo-primary'
+          }`}
+        >
+          {blueIdStatus === 'approved'
+            ? 'Verified'
+            : blueIdStatus === 'pending'
+              ? 'Pending'
+              : blueIdStatus === 'rejected'
+                ? 'Declined'
+                : 'Apply'}
+        </span>
+      )
+    },
     { id: 'features', icon: Users, title: 'Features', description: 'Identity status, live sync, encryption' },
     { id: 'chats', icon: MessageSquare, title: 'Chats', description: 'Theme, wallpapers, name color, sounds' }
   ].filter(item => {
@@ -315,6 +411,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     icon={item.icon}
                     title={item.title}
                     description={item.description}
+                    rightElement={item.rightElement}
                     onClick={() => setView(item.id)}
                   />
                 ))}
@@ -439,7 +536,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     <UserX size={12} fill="white" />
                     <span className="text-[9px] font-black uppercase tracking-widest whitespace-nowrap">Account Banned</span>
                   </motion.div>
-                ) : user?.isPremium && (
+                ) : isBlueVerified && (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.8 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -1087,6 +1184,163 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
           </motion.div>
         )}
 
+        {/* VIEW: BLUE ID VERIFICATION */}
+        {view === 'blueId' && (
+          <motion.div
+            key="blueId"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            className="flex-1 h-full flex flex-col min-h-0"
+          >
+            {renderHeader('Blue ID')}
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 md:p-8 custom-scrollbar pb-24 overscroll-y-contain space-y-6">
+              {/* Preview Badge Card */}
+              <div className="p-5 rounded-3xl bg-neo-surface/70 border border-neo-border space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-[0.25em] text-neo-text-dim">
+                    Blue ID Preview
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                      blueIdStatus === 'approved'
+                        ? 'bg-blue-500/20 text-blue-400'
+                        : blueIdStatus === 'pending'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : blueIdStatus === 'rejected'
+                            ? 'bg-red-500/20 text-red-400'
+                            : 'bg-neo-bg text-neo-text-dim'
+                    }`}
+                  >
+                    {blueIdStatus === 'approved'
+                      ? 'Approved'
+                      : blueIdStatus === 'pending'
+                        ? 'Pending'
+                        : blueIdStatus === 'rejected'
+                          ? 'Disagreed'
+                          : 'Not Applied'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-neo-bg border border-neo-border">
+                  <img
+                    src={user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || 'me'}`}
+                    alt=""
+                    className="w-11 h-11 rounded-full object-cover border border-neo-border"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="inline-flex items-center gap-1.5 bg-white px-2.5 py-0.5 rounded-lg shadow-sm max-w-full">
+                      <span className="font-bold text-sm text-black truncate">{user?.username || 'Cosmify User'}</span>
+                      <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                    </div>
+                    <p className="text-[11px] text-neo-text-dim mt-1 truncate">ID: {user?.phone || 'N/A'}</p>
+                  </div>
+                </div>
+              </div>
+
+              {blueIdStatus === 'approved' && (
+                <div className="p-6 rounded-3xl bg-blue-500/10 border border-blue-500/30 space-y-3">
+                  <div className="flex items-center gap-3 text-blue-400">
+                    <CheckCircle2 size={24} />
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider">Blue ID Active</h3>
+                      <p className="text-xs text-neo-text-dim">Approved in backend</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-neo-text leading-relaxed">
+                    Your verified Blue ID badge is now visible next to your name across Chats, Find People, Orbit, and Contact Info.
+                  </p>
+                </div>
+              )}
+
+              {blueIdStatus === 'pending' && (
+                <div className="p-6 rounded-3xl bg-amber-500/10 border border-amber-500/30 space-y-4">
+                  <div className="flex items-center gap-3 text-amber-300">
+                    <Clock size={24} />
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider">Application Pending</h3>
+                      <p className="text-xs text-neo-text-dim">Waiting for manual backend approval</p>
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-neo-bg/80 border border-neo-border space-y-1.5 text-xs">
+                    <p className="text-neo-text-dim">
+                      <span className="font-bold text-neo-text">Reason:</span> {user?.blueIdReason || 'Requesting Blue ID verification'}
+                    </p>
+                    <p className="text-neo-text-dim">
+                      <span className="font-bold text-neo-text">Submitted:</span>{' '}
+                      {user?.blueIdAppliedAt?.toDate
+                        ? user.blueIdAppliedAt.toDate().toLocaleString()
+                        : typeof user?.blueIdAppliedAt?.seconds === 'number'
+                          ? new Date(user.blueIdAppliedAt.seconds * 1000).toLocaleString()
+                          : 'Just now'}
+                    </p>
+                  </div>
+                  <p className="text-xs text-neo-text-dim leading-relaxed">
+                    Your request stays <span className="text-amber-300 font-bold">Pending</span> until an admin manually agrees or disagrees in the backend. Your badge updates automatically as soon as it is reviewed.
+                  </p>
+                  {blueIdError && <p className="text-xs text-red-400 font-semibold">{blueIdError}</p>}
+                  <button
+                    type="button"
+                    onClick={handleWithdrawBlueId}
+                    disabled={blueIdSubmitting}
+                    className="w-full py-3 rounded-2xl border border-neo-border bg-neo-bg text-neo-text-dim hover:text-neo-text text-xs font-black uppercase tracking-wider disabled:opacity-50 transition-colors"
+                  >
+                    {blueIdSubmitting ? 'Updating...' : 'Withdraw Application'}
+                  </button>
+                </div>
+              )}
+
+              {blueIdStatus === 'rejected' && (
+                <div className="p-5 rounded-3xl bg-red-500/10 border border-red-500/30 space-y-2">
+                  <div className="flex items-center gap-2.5 text-red-400">
+                    <XCircle size={20} />
+                    <h3 className="text-xs font-black uppercase tracking-wider">Application Disagreed</h3>
+                  </div>
+                  <p className="text-xs text-neo-text-dim leading-relaxed">
+                    Your previous Blue ID request was not approved in the backend. You can update your details and re-apply below.
+                  </p>
+                </div>
+              )}
+
+              {(blueIdStatus === 'none' || blueIdStatus === 'rejected') && (
+                <div className="p-6 rounded-3xl bg-neo-surface/60 border border-neo-border space-y-4">
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-wider text-neo-text">
+                      {blueIdStatus === 'rejected' ? 'Re-Apply for Blue ID' : 'Apply for Blue ID'}
+                    </h3>
+                    <p className="text-xs text-neo-text-dim mt-1 leading-relaxed">
+                      Submit a verification request for the blue checkmark &amp; white-pill name badge. Applications stay Pending until manually agreed in the backend.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase tracking-[0.2em] text-neo-text-dim">
+                      Reason / Note (Optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={blueIdReason}
+                      onChange={(e) => setBlueIdReason(e.target.value)}
+                      placeholder="Why do you want Blue ID verification?"
+                      className="w-full rounded-2xl bg-neo-bg border border-neo-border px-4 py-3 text-xs text-neo-text placeholder:text-neo-text-dim/60 outline-none focus:border-blue-500 resize-none"
+                    />
+                  </div>
+
+                  {blueIdError && <p className="text-xs text-red-400 font-semibold">{blueIdError}</p>}
+
+                  <button
+                    type="button"
+                    onClick={handleApplyBlueId}
+                    disabled={blueIdSubmitting}
+                    className="w-full py-3.5 rounded-2xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-black uppercase tracking-widest shadow-lg shadow-blue-500/20 disabled:opacity-50 transition-all"
+                  >
+                    {blueIdSubmitting ? 'Submitting...' : 'Apply for Blue ID'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
         {/* VIEW: FEATURES */}
         {view === 'features' && (
           <motion.div
@@ -1114,18 +1368,25 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                         <h3 className="text-[10px] text-neo-text-dim font-black tracking-[0.3em] uppercase">Cosmify Identity</h3>
                         <div className="flex items-center gap-3">
                           <span className="text-2xl font-black text-neo-text italic tracking-tighter">{user?.phone}</span>
-                          {user?.isPremium && <CheckCircle2 size={20} className="text-neo-primary" />}
+                          {isBlueVerified && <CheckCircle2 size={20} className="text-blue-500" />}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between p-4 bg-neo-bg/80 rounded-2xl border border-neo-border shadow-lg overflow-hidden relative">
+                    <div className="flex items-center justify-between gap-3 p-4 bg-neo-bg/80 rounded-2xl border border-neo-border shadow-lg overflow-hidden relative">
                       <div className="flex flex-col relative z-10">
                         <span className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] mb-1">Protocol Type</span>
-                        <span className={`text-[13px] font-black uppercase italic tracking-wider ${user?.isPremium ? 'text-neo-primary' : 'text-neo-text'}`}>
-                          {user?.isPremium ? 'BLUE NAME IDENTITY' : 'STANDARD FREQUENCY'}
+                        <span className={`text-[13px] font-black uppercase italic tracking-wider ${isBlueVerified ? 'text-blue-400' : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
+                          {isBlueVerified ? 'BLUE NAME IDENTITY' : blueIdStatus === 'pending' ? 'BLUE ID PENDING' : 'STANDARD FREQUENCY'}
                         </span>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setView('blueId')}
+                        className="px-3 py-1.5 rounded-xl bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[10px] font-black uppercase tracking-wider hover:bg-blue-500/25 transition-colors flex-shrink-0"
+                      >
+                        {isBlueVerified ? 'Active' : blueIdStatus === 'pending' ? 'Pending' : 'Apply Blue ID'}
+                      </button>
                     </div>
                   </div>
                 </div>
