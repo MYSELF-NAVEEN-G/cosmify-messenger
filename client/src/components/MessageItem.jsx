@@ -19,13 +19,8 @@ import {
   Ghost,
   Sparkles,
   RotateCcw,
-  Disc3,
-  ListChecks,
-  Plus,
   BellOff
 } from 'lucide-react';
-
-const WHEEL_COLORS = ['#00e5ff', '#a855f7', '#ff4d8d', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#eab308'];
 
 const GAME_CARD_THEMES = {
   quiz: {
@@ -237,8 +232,6 @@ const MessageItem = ({
   onReact,
   onVotePoll,
   onGameMove,
-  onSpinWheel,
-  onChecklistAction,
   onGhostExpire,
   onTriggerEffect,
   onDelete,
@@ -249,7 +242,6 @@ const MessageItem = ({
   const [copied, setCopied] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
-  const [newCheckText, setNewCheckText] = useState('');
   const [guessInput, setGuessInput] = useState('');
   const bubbleRef = useRef(null);
   const touchStartRef = useRef(null);
@@ -401,9 +393,7 @@ const MessageItem = ({
     !message.imageUrl &&
     !message.audioUrl &&
     !message.poll &&
-    !message.game &&
-    !message.wheel &&
-    !message.checklist
+    !message.game
   );
 
   const reactionEntries = Object.entries(message.reactions || {}).filter(
@@ -1250,194 +1240,6 @@ const MessageItem = ({
                     </p>
                   </div>
                 </div>
-
-                {/* Live Decision Spin Wheel Card */}
-                {message.wheel && (() => {
-                  const opts = message.wheel.options || [];
-                  const n = Math.max(2, opts.length);
-                  const sliceAngle = 360 / n;
-                  const cx = 90;
-                  const cy = 90;
-                  const r = 84;
-
-                  return (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-full max-w-[290px] sm:min-w-[260px] space-y-3 py-0.5 text-center"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-left">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Disc3 size={15} className="text-neo-primary flex-shrink-0" />
-                          <span className="text-xs font-black uppercase tracking-wider truncate">
-                            {message.wheel.title || 'Spin Wheel'}
-                          </span>
-                        </div>
-                        {message.wheel.spinCount > 0 && (
-                          <span className="text-[10px] font-mono opacity-70 flex-shrink-0">
-                            #{message.wheel.spinCount}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="relative flex flex-col items-center justify-center py-1">
-                        {/* Fixed Top Pointer */}
-                        <div className="w-0 h-0 border-l-[8px] border-r-[8px] border-t-[13px] border-l-transparent border-r-transparent border-t-white drop-shadow z-20 -mb-2" />
-
-                        <div
-                          className="w-[176px] h-[176px] rounded-full shadow-xl border-2 border-white/25 overflow-hidden"
-                          style={{
-                            transform: `rotate(${message.wheel.rotation || 0}deg)`,
-                            transition: 'transform 2.8s cubic-bezier(0.17, 0.67, 0.12, 0.99)'
-                          }}
-                        >
-                          <svg viewBox="0 0 180 180" className="w-full h-full">
-                            {opts.map((label, idx) => {
-                              const startDeg = idx * sliceAngle - 90;
-                              const endDeg = startDeg + sliceAngle;
-                              const startRad = (startDeg * Math.PI) / 180;
-                              const endRad = (endDeg * Math.PI) / 180;
-                              const x1 = cx + r * Math.cos(startRad);
-                              const y1 = cy + r * Math.sin(startRad);
-                              const x2 = cx + r * Math.cos(endRad);
-                              const y2 = cy + r * Math.sin(endRad);
-                              const largeArc = sliceAngle > 180 ? 1 : 0;
-                              const midDeg = startDeg + sliceAngle / 2;
-
-                              return (
-                                <g key={idx}>
-                                  <path
-                                    d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`}
-                                    fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
-                                    stroke="rgba(0,0,0,0.35)"
-                                    strokeWidth="1.2"
-                                  />
-                                  <text
-                                    x={cx + r * 0.58}
-                                    y={cy}
-                                    fill="#081018"
-                                    fontSize="8.5"
-                                    fontWeight="800"
-                                    textAnchor="middle"
-                                    dominantBaseline="middle"
-                                    transform={`rotate(${midDeg} ${cx} ${cy})`}
-                                  >
-                                    {label.length > 10 ? `${label.slice(0, 9)}…` : label}
-                                  </text>
-                                </g>
-                              );
-                            })}
-                            <circle cx={cx} cy={cy} r="13" fill="#0f1528" stroke="#ffffff" strokeWidth="2.5" />
-                          </svg>
-                        </div>
-                      </div>
-
-                      {message.wheel.winner && (
-                        <div className="px-3 py-1.5 rounded-xl bg-black/25 border border-neo-primary/40">
-                          <p className="text-[10px] uppercase tracking-widest opacity-70">
-                            Result {message.wheel.spunBy ? `· Spun by ${message.wheel.spunBy}` : ''}
-                          </p>
-                          <p className="text-sm font-black text-neo-primary truncate">
-                            🎯 {message.wheel.winner}
-                          </p>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => onSpinWheel?.(message)}
-                        className="w-full py-2 rounded-xl bg-neo-primary text-black text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all"
-                      >
-                        {message.wheel.spinCount > 0 ? 'Spin Again' : 'Spin Wheel!'}
-                      </button>
-                    </div>
-                  );
-                })()}
-
-                {/* Live Shared Checklist Card */}
-                {message.checklist && (() => {
-                  const items = message.checklist.items || [];
-                  const doneCount = items.filter((i) => i.done).length;
-                  const pct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
-
-                  return (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-full max-w-[290px] sm:min-w-[265px] space-y-2.5 py-0.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <ListChecks size={15} className="text-neo-primary flex-shrink-0" />
-                          <p className="text-xs font-black uppercase tracking-wider truncate">
-                            {message.checklist.title || 'Shared Checklist'}
-                          </p>
-                        </div>
-                        <span className="text-[10px] font-mono opacity-75 flex-shrink-0">
-                          {doneCount}/{items.length}
-                        </span>
-                      </div>
-
-                      <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
-                        <div
-                          className="h-full bg-neo-primary rounded-full transition-all duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
-                        {items.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onChecklistAction?.(message, { toggleId: item.id })}
-                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-all ${item.done
-                              ? 'bg-neo-primary/15 border-neo-primary/40 opacity-80'
-                              : 'bg-black/20 border-neo-border hover:border-neo-primary/40'
-                              }`}
-                          >
-                            <span
-                              className={`w-4 h-4 rounded-md border flex items-center justify-center flex-shrink-0 ${item.done
-                                ? 'bg-neo-primary border-neo-primary text-black'
-                                : 'border-white/30'
-                                }`}
-                            >
-                              {item.done && <Check size={11} strokeWidth={3} />}
-                            </span>
-                            <span className={`text-xs flex-1 min-w-0 break-words ${item.done ? 'line-through opacity-75' : ''}`}>
-                              {item.text}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!newCheckText.trim()) return;
-                          onChecklistAction?.(message, { addText: newCheckText.trim() });
-                          setNewCheckText('');
-                        }}
-                        className="flex items-center gap-1.5 pt-1"
-                      >
-                        <input
-                          type="text"
-                          value={newCheckText}
-                          onChange={(e) => setNewCheckText(e.target.value)}
-                          maxLength={80}
-                          placeholder="Add item..."
-                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/15 text-xs text-inherit placeholder:text-white/45 outline-none focus:border-neo-primary"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!newCheckText.trim()}
-                          className="p-1.5 rounded-xl bg-neo-primary text-black disabled:opacity-40 flex-shrink-0"
-                          title="Add checklist item"
-                        >
-                          <Plus size={13} />
-                        </button>
-                      </form>
-                    </div>
-                  );
-                })()}
 
                 <div className="space-y-2">
                   {message.poll.options.map((opt) => {

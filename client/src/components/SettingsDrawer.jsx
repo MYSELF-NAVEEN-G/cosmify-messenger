@@ -33,8 +33,10 @@ import { db } from '../firebase';
 import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
+import WallpaperPicker from './WallpaperPicker';
 import { themes, wallpapers, nameColors, soundStyles, playNotificationChime } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
+import { toggleUserBlock } from '../utils/chatActions';
 
 const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement }) => (
   <button
@@ -153,8 +155,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
 
   const handleUnblock = async (uid) => {
     try {
-      const updatedBlocked = user.blockedUsers.filter(id => id !== uid);
-      await updateDoc(doc(db, 'users', user._id), { blockedUsers: updatedBlocked });
+      await toggleUserBlock(user, uid);
     } catch (err) {
       console.error("Error unblocking:", err);
     }
@@ -783,25 +784,15 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     <ImageIcon size={20} className="text-neo-text-dim group-hover:text-neo-primary transition-colors" />
                     <span className="text-[15px] text-neo-text font-medium flex-1 text-left">Change Chat Wallpaper</span>
                     <span className="text-xs text-neo-primary font-bold uppercase tracking-wider">
-                      {wallpapers.find(w => w.id === activeWallpaper)?.name || 'Theme Artwork'}
+                      {activeWallpaper === 'custom' && user?.chatWallpaperImage
+                        ? 'Custom Photo'
+                        : (wallpapers.find(w => w.id === activeWallpaper)?.name || 'Theme Artwork')}
                     </span>
                   </button>
 
                   {showWallpaperPicker && (
-                    <div className="grid grid-cols-3 gap-2.5 pt-1 pb-2">
-                      {wallpapers.map(wp => (
-                        <button
-                          key={wp.id}
-                          type="button"
-                          onClick={() => updateSettings({ chatWallpaper: wp.id })}
-                          className={`p-2 rounded-2xl border text-left transition-all ${
-                            activeWallpaper === wp.id ? 'border-neo-primary bg-neo-primary/10' : 'border-neo-border bg-neo-surface'
-                          }`}
-                        >
-                          <div className="h-10 rounded-xl mb-1.5 border border-neo-border" style={{ background: wp.preview }} />
-                          <p className="text-[10px] font-bold text-neo-text truncate">{wp.name}</p>
-                        </button>
-                      ))}
+                    <div className="pt-1 pb-2">
+                      <WallpaperPicker user={user} updateSettings={updateSettings} />
                     </div>
                   )}
 

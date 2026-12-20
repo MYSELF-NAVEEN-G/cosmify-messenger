@@ -15,6 +15,7 @@ const ChatMenu = ({
   isArchived,
   onToggleArchive,
   onClearChat,
+  onDeleteChat,
   onBlockUser,
   onLeaveGroup,
   isBlocked
@@ -81,6 +82,16 @@ const ChatMenu = ({
       onClick: onClearChat,
       color: 'text-neo-text'
     },
+    ...(onDeleteChat
+      ? [
+          {
+            icon: <Trash2 size={18} />,
+            label: isGroup ? 'Delete Group' : 'Delete Chat',
+            onClick: onDeleteChat,
+            color: 'text-rose-400'
+          }
+        ]
+      : []),
     isGroup
       ? {
           icon: <LogOut size={18} />,

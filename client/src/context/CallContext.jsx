@@ -126,6 +126,7 @@ export const CallProvider = ({ children }) => {
   const durationRef = useRef(0);
   const handledCallIdsRef = useRef(new Set());
   const isMutedRef = useRef(false);
+  const blockedUsersRef = useRef([]);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -134,6 +135,10 @@ export const CallProvider = ({ children }) => {
   useEffect(() => {
     isMutedRef.current = isMuted;
   }, [isMuted]);
+
+  useEffect(() => {
+    blockedUsersRef.current = Array.isArray(user?.blockedUsers) ? user.blockedUsers : [];
+  }, [user?.blockedUsers]);
 
   const stopRingtone = useCallback(() => {
     if (ringtoneIntervalRef.current) {
@@ -349,10 +354,12 @@ export const CallProvider = ({ children }) => {
           if (!call || !call.callId) return;
 
           const isFresh = Math.abs(Date.now() - (call.startedAtMs || 0)) < 90_000;
+          const isCallerBlocked = blockedUsersRef.current.includes(call.callerId);
           if (
             call.calleeId === user._id &&
             call.status === 'ringing' &&
             isFresh &&
+            !isCallerBlocked &&
             !activeCallRef.current &&
             !handledCallIdsRef.current.has(call.callId)
           ) {
@@ -394,6 +401,12 @@ export const CallProvider = ({ children }) => {
 
   const startCall = useCallback(async ({ conversationId, peer, callType = 'audio' }) => {
     if (!user?._id || !peer?._id || !conversationId || activeCallRef.current) return;
+    if (
+      blockedUsersRef.current.includes(peer._id) ||
+      peer.blockedUsers?.includes(user._id)
+    ) {
+      return;
+    }
 
     const callId = `${user._id}_${peer._id}_${Date.now()}`;
     const callInfo = {

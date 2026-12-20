@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useChat } from '../context/ChatContext';
 import { db } from '../firebase';
 import {
@@ -13,10 +13,31 @@ import {
   getDoc,
   updateDoc
 } from 'firebase/firestore';
-import { Plus, CheckCheck, Check, Clock, CheckCircle2, Users, Copy, MessageSquarePlus, Pin, BellOff, Archive, Sparkles, UserSearch } from 'lucide-react';
+import {
+  Plus,
+  CheckCheck,
+  Check,
+  Clock,
+  CheckCircle2,
+  Users,
+  Copy,
+  MessageSquarePlus,
+  Pin,
+  BellOff,
+  Bell,
+  Archive,
+  Sparkles,
+  UserSearch,
+  ShieldOff,
+  Trash2,
+  Mail,
+  MailOpen,
+  X
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
-import { moodPresets } from '../utils/themes';
+import VibePicker from './VibePicker';
+import { toggleUserBlock, toggleChatArrayPreference, deleteConversation } from '../utils/chatActions';
 
 const formatChatTime = (ts) => {
   if (!ts) return '';
@@ -50,6 +71,53 @@ const ChatList = ({ onOpenFindPeople }) => {
   const [storyModal, setStoryModal] = useState({ open: false, mode: 'view', index: 0 });
   const [showMoodPicker, setShowMoodPicker] = useState(false);
   const [draftTick, setDraftTick] = useState(0);
+  const [actionChat, setActionChat] = useState(null);
+  const [deletingChat, setDeletingChat] = useState(false);
+
+  const longPressTimerRef = useRef(null);
+  const longPressOriginRef = useRef(null);
+  const suppressNextClickRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  };
+
+  useEffect(() => () => clearLongPress(), []);
+
+  const startLongPress = (e, chat) => {
+    if (e.button && e.button !== 0) return;
+    clearLongPress();
+    const point = e.touches?.[0] || e;
+    longPressOriginRef.current = { x: point.clientX || 0, y: point.clientY || 0 };
+    longPressTimerRef.current = setTimeout(() => {
+      suppressNextClickRef.current = true;
+      if (navigator?.vibrate) {
+        try {
+          navigator.vibrate(18);
+        } catch {
+          // Ignore vibrate errors on unsupported browsers
+        }
+      }
+      setActionChat({ chat, confirmDelete: false });
+      longPressTimerRef.current = null;
+    }, 460);
+  };
+
+  const handleLongPressMove = (e) => {
+    if (!longPressOriginRef.current || !longPressTimerRef.current) return;
+    const point = e.touches?.[0] || e;
+    const dx = Math.abs((point.clientX || 0) - longPressOriginRef.current.x);
+    const dy = Math.abs((point.clientY || 0) - longPressOriginRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPress();
+    }
+  };
+
+  const blockedSet = useMemo(() => new Set(user?.blockedUsers || []), [user?.blockedUsers]);
 
   useEffect(() => {
     const refreshDrafts = () => setDraftTick((t) => t + 1);
@@ -242,29 +310,16 @@ const ChatList = ({ onOpenFindPeople }) => {
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  className="absolute top-full left-0 right-0 mt-2 p-2.5 rounded-2xl bg-neo-surface border border-neo-border shadow-2xl z-40 flex flex-wrap gap-1.5"
+                  className="absolute top-full left-0 right-0 mt-2 p-3 rounded-2xl bg-neo-surface border border-neo-border shadow-2xl z-40"
                 >
-                  {moodPresets.map((m) => {
-                    const value = m.emoji ? `${m.emoji} ${m.label}` : '';
-                    const isActive = (user?.mood || '') === value;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          updateSettings({ mood: value });
-                          setShowMoodPicker(false);
-                        }}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
-                          isActive
-                            ? 'bg-neo-primary text-black border-neo-primary'
-                            : 'bg-neo-bg/70 text-neo-text border-neo-border hover:border-neo-primary/50'
-                        }`}
-                      >
-                        {m.emoji ? `${m.emoji} ${m.label}` : m.label}
-                      </button>
-                    );
-                  })}
+                  <VibePicker
+                    currentMood={user?.mood || ''}
+                    onSelectMood={(value) => {
+                      updateSettings({ mood: value });
+                      setShowMoodPicker(false);
+                    }}
+                    accent="primary"
+                  />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -428,6 +483,7 @@ const ChatList = ({ onOpenFindPeople }) => {
               const unreadCount = chat.unreadCounts?.[user._id] || 0;
               const isPinned = pinnedIds.has(chat._id);
               const isMuted = mutedIds.has(chat._id);
+              const isBlockedByMe = !chat.isGroup && Boolean(other?._id && blockedSet.has(other._id));
               let draftText = '';
               try {
                 // draftTick dependency triggers fresh read when drafts change
@@ -454,8 +510,27 @@ const ChatList = ({ onOpenFindPeople }) => {
                   }}
                   whileHover={{ x: 3 }}
                   whileTap={{ scale: 0.985 }}
-                  onClick={() => handleSelectChatClick(chat)}
-                  className={`flex items-center gap-3.5 px-3.5 ${isCompact ? 'py-2.5' : 'py-3.5'} cursor-pointer rounded-2xl transition-colors duration-200 relative group overflow-hidden ${
+                  onTouchStart={(e) => startLongPress(e, chat)}
+                  onTouchMove={handleLongPressMove}
+                  onTouchEnd={clearLongPress}
+                  onTouchCancel={clearLongPress}
+                  onMouseDown={(e) => startLongPress(e, chat)}
+                  onMouseMove={handleLongPressMove}
+                  onMouseUp={clearLongPress}
+                  onMouseLeave={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearLongPress();
+                    setActionChat({ chat, confirmDelete: false });
+                  }}
+                  onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      return;
+                    }
+                    handleSelectChatClick(chat);
+                  }}
+                  className={`select-none flex items-center gap-3.5 px-3.5 ${isCompact ? 'py-2.5' : 'py-3.5'} cursor-pointer rounded-2xl transition-colors duration-200 relative group overflow-hidden ${
                     isSelected
                       ? 'bg-neo-primary/15 border border-neo-primary/55 shadow-md shadow-neo-primary/15'
                       : 'bg-neo-bg/45 hover:bg-neo-surface border border-neo-border/45 hover:border-neo-primary/40'
@@ -509,7 +584,12 @@ const ChatList = ({ onOpenFindPeople }) => {
                                 ? chat.groupName
                                 : (other?.username || (other?.phone ? `ID: ${other.phone}` : 'Unknown User'))}
                             </span>
-                            {!chat.isGroup && other?.mood && (
+                            {isBlockedByMe && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[9px] font-black uppercase text-rose-400 flex-shrink-0">
+                                Blocked
+                              </span>
+                            )}
+                            {!chat.isGroup && !isBlockedByMe && other?.mood && (
                               <span
                                 title={other.mood}
                                 className="px-1.5 py-0.5 rounded-full bg-neo-primary/15 text-[10px] font-bold text-neo-primary flex-shrink-0"
@@ -611,6 +691,195 @@ const ChatList = ({ onOpenFindPeople }) => {
         onDeleteStory={handleDeleteStory}
         onReplyToStory={handleReplyToStory}
       />
+
+      {/* Long-Press / Right-Click Chat Action Sheet */}
+      <AnimatePresence>
+        {actionChat && (() => {
+          const target = actionChat.chat;
+          const other = target.otherParticipant;
+          const isPinnedTarget = pinnedIds.has(target._id);
+          const isMutedTarget = mutedIds.has(target._id);
+          const isArchivedTarget = archivedIds.has(target._id);
+          const unreadTarget = (target.unreadCounts?.[user?._id] || 0) > 0;
+          const isBlockedTarget = !target.isGroup && Boolean(other?._id && blockedSet.has(other._id));
+          const displayName = target.isGroup
+            ? target.groupName
+            : (other?.username || other?.phone || 'Conversation');
+
+          const handleToggleUnread = async () => {
+            await updateDoc(doc(db, 'conversations', target._id), {
+              [`unreadCounts.${user._id}`]: unreadTarget ? 0 : 1
+            });
+            setActionChat(null);
+          };
+
+          const handleToggleBlockTarget = async () => {
+            if (!other?._id) return;
+            await toggleUserBlock(user, other._id, target._id);
+            setActionChat(null);
+          };
+
+          const handleConfirmDelete = async () => {
+            setDeletingChat(true);
+            try {
+              await deleteConversation(target, user, updateSettings);
+              setChats((prev) => prev.filter((c) => c._id !== target._id));
+              if (selectedChat?._id === target._id) {
+                setSelectedChat(null);
+              }
+              setActionChat(null);
+            } catch (err) {
+              console.error('Delete chat failed:', err);
+              setDeletingChat(false);
+            } finally {
+              setDeletingChat(false);
+            }
+          };
+
+          return (
+            <div className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center p-3">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => !deletingChat && setActionChat(null)}
+                className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 24, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 20, scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                className="relative w-full max-w-sm bg-neo-surface border border-neo-border rounded-3xl shadow-2xl overflow-hidden p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-neo-border">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={
+                        target.isGroup
+                          ? (target.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${target.groupSeed || target._id}`)
+                          : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)
+                      }
+                      alt=""
+                      className="w-10 h-10 rounded-full object-cover border border-neo-border flex-shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-neo-text truncate">{displayName}</p>
+                      <p className="text-[11px] text-neo-text-dim truncate">
+                        {target.isGroup ? `${target.participantIds?.length || 0} members` : (other?.phone || 'Direct Chat')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={deletingChat}
+                    onClick={() => setActionChat(null)}
+                    className="p-1.5 rounded-full text-neo-text-dim hover:text-neo-text hover:bg-neo-text/10"
+                  >
+                    <X size={17} />
+                  </button>
+                </div>
+
+                {!actionChat.confirmDelete ? (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await toggleChatArrayPreference(user, 'pinnedChats', target._id, updateSettings);
+                        setActionChat(null);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
+                    >
+                      <Pin size={16} className="text-neo-primary" />
+                      <span>{isPinnedTarget ? 'Unpin Chat' : 'Pin Chat to Top'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await toggleChatArrayPreference(user, 'mutedChats', target._id, updateSettings);
+                        setActionChat(null);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
+                    >
+                      {isMutedTarget ? <Bell size={16} className="text-amber-400" /> : <BellOff size={16} className="text-neo-text-dim" />}
+                      <span>{isMutedTarget ? 'Unmute Notifications' : 'Mute Notifications'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await toggleChatArrayPreference(user, 'archivedChats', target._id, updateSettings);
+                        setActionChat(null);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
+                    >
+                      <Archive size={16} className="text-cyan-400" />
+                      <span>{isArchivedTarget ? 'Unarchive Chat' : 'Archive Chat'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleUnread}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
+                    >
+                      {unreadTarget ? <MailOpen size={16} className="text-emerald-400" /> : <Mail size={16} className="text-emerald-400" />}
+                      <span>{unreadTarget ? 'Mark as Read' : 'Mark as Unread'}</span>
+                    </button>
+
+                    {!target.isGroup && other?._id && (
+                      <button
+                        type="button"
+                        onClick={handleToggleBlockTarget}
+                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition-colors text-sm font-bold text-left ${
+                          isBlockedTarget
+                            ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                            : 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                        }`}
+                      >
+                        <ShieldOff size={16} />
+                        <span>{isBlockedTarget ? `Unblock ${other.username || 'User'}` : `Block ${other.username || 'User'}`}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setActionChat({ chat: target, confirmDelete: true })}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-sm font-bold transition-colors text-left"
+                    >
+                      <Trash2 size={16} />
+                      <span>{target.isGroup && target.createdBy !== user?._id ? 'Leave & Remove Chat' : 'Delete Chat'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    <p className="text-xs text-neo-text leading-relaxed">
+                      {target.isGroup && target.createdBy !== user?._id
+                        ? `Leave "${displayName}" and remove it from your chat list?`
+                        : `Permanently delete this conversation and all messages with "${displayName}"? This cannot be undone.`}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingChat}
+                        onClick={() => setActionChat({ chat: target, confirmDelete: false })}
+                        className="flex-1 py-2.5 rounded-2xl bg-neo-bg border border-neo-border text-xs font-bold text-neo-text hover:border-neo-primary/50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingChat}
+                        onClick={handleConfirmDelete}
+                        className="flex-1 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                      >
+                        {deletingChat ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            </div>
+          );
+        })()}
+      </AnimatePresence>
     </div>
   );
 };

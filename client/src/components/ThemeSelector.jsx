@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, Sparkles } from 'lucide-react';
 import { themes } from '../utils/themes';
+import { useChat } from '../context/ChatContext';
+import WallpaperPicker from './WallpaperPicker';
 
 const ThemeEmblem = ({ id, color = '#ffffff' }) => {
   switch (id) {
@@ -80,7 +82,8 @@ const ThemeEmblem = ({ id, color = '#ffffff' }) => {
 };
 
 const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
-  const [filter, setFilter] = useState('all'); // 'all' | 'anime' | 'classic'
+  const { user, updateSettings } = useChat();
+  const [filter, setFilter] = useState('all'); // 'all' | 'anime' | 'classic' | 'wallpapers'
 
   const filteredThemes = themes.filter((t) => filter === 'all' || t.category === filter);
 
@@ -122,7 +125,8 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
               {[
                 { id: 'all', label: `All (${themes.length})` },
                 { id: 'anime', label: 'Hero & Anime' },
-                { id: 'classic', label: 'Minimal & Cosmic' }
+                { id: 'classic', label: 'Minimal & Cosmic' },
+                { id: 'wallpapers', label: 'Wallpaper & Photo' }
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -139,7 +143,11 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
               ))}
             </div>
 
-            {/* Theme Grid */}
+            {filter === 'wallpapers' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 custom-scrollbar">
+                <WallpaperPicker user={user} updateSettings={updateSettings} />
+              </div>
+            ) : (
             <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 custom-scrollbar">
               {filteredThemes.map((theme) => {
                 const isSelected = currentTheme === theme.id;
@@ -211,6 +219,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                 );
               })}
             </div>
+            )}
 
             {/* Footer */}
             <div className="px-6 py-4 text-center text-neo-text-dim border-t border-neo-border bg-neo-bg/40 flex-shrink-0">

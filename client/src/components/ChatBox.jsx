@@ -15,11 +15,11 @@ import {
   doc,
   increment,
   writeBatch,
-  getDocs,
   arrayRemove,
   deleteField
 } from 'firebase/firestore';
 import { uploadImageWithFallback, uploadAudioWithFallback } from '../utils/mediaUpload';
+import { toggleUserBlock, deleteConversation, clearConversationMessages } from '../utils/chatActions';
 import {
   Send,
   Smile,
@@ -120,9 +120,11 @@ const formatRecordTime = (secs) => {
 };
 
 const ChatBox = () => {
-  const { selectedChat, user, setSelectedChat, updateSettings } = useChat();
+  const { selectedChat, user, setSelectedChat, setChats, updateSettings } = useChat();
   const { startCall, turnConfigured } = useCall();
   const [pendingCallType, setPendingCallType] = useState(null);
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
+  const [deletingChat, setDeletingChat] = useState(false);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -177,8 +179,38 @@ const ChatBox = () => {
   const feedRef = useRef();
   const scrollRef = useRef();
 
+  const BLOCK_MESSAGE_LIMIT = 3;
   const otherParticipant = liveOtherUser || selectedChat?.otherParticipant;
-  const isBlocked = !selectedChat?.isGroup && user?.blockedUsers?.includes(otherParticipant?._id);
+  const isBlockedByMe = !selectedChat?.isGroup && Boolean(otherParticipant?._id && user?.blockedUsers?.includes(otherParticipant._id));
+  const isBlockedByOther = !selectedChat?.isGroup && Boolean(otherParticipant?._id && otherParticipant?.blockedUsers?.includes(user?._id));
+  const blockedSentCount = isBlockedByOther ? (selectedChat?.blockMessageCounts?.[user?._id] || 0) : 0;
+  const remainingBlockedMessages = Math.max(0, BLOCK_MESSAGE_LIMIT - blockedSentCount);
+  const isSendDisabled = isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
+  const isAnyBlockActive = isBlockedByMe || isBlockedByOther;
+
+  const applyBlockedSendCountIncrement = () => {
+    if (!isBlockedByOther || !user?._id || !selectedChat?._id) return;
+    const chatId = selectedChat._id;
+    setSelectedChat((prev) =>
+      prev?._id === chatId
+        ? {
+            ...prev,
+            blockMessageCounts: {
+              ...(prev.blockMessageCounts || {}),
+              [user._id]: (prev.blockMessageCounts?.[user._id] || 0) + 1
+            }
+          }
+        : prev
+    );
+  };
+
+  const buildConvSendPatch = () => ({
+    updatedAt: serverTimestamp(),
+    ...buildUnreadUpdates(),
+    ...(isBlockedByOther && user?._id
+      ? { [`blockMessageCounts.${user._id}`]: increment(1) }
+      : {})
+  });
   const chatTheme = selectedChat?.theme || user?.defaultTheme || 'default';
   const wallpaper = user?.chatWallpaper || 'auto';
 
@@ -206,6 +238,7 @@ const ChatBox = () => {
     setShowEmojiPicker(false);
     setImagePreview(null);
     setError(null);
+    setConfirmDeleteChat(false);
     setLiveOtherUser(null);
 
     if (selectedChat?._id) {
@@ -432,7 +465,7 @@ const ChatBox = () => {
     if (!editingMessage && selectedChat?._id) {
       saveDraft(selectedChat._id, value);
     }
-    if (!selectedChat?._id || !user?._id || isBlocked) return;
+    if (!selectedChat?._id || !user?._id || isSendDisabled) return;
 
     const now = Date.now();
     if (value.trim() && now - lastTypingSentRef.current > 2000) {
@@ -474,7 +507,7 @@ const ChatBox = () => {
   }, []);
 
   const handleStartGame = async (gameType, opts = {}) => {
-    if (!user?._id || !selectedChat?._id || isBlocked) return;
+    if (!user?._id || !selectedChat?._id || isSendDisabled) return;
     const { gamePayload, previewLabel } = createGamePayload(gameType, user, opts);
     try {
       await addDoc(collection(db, 'messages'), {
@@ -495,9 +528,9 @@ const ChatBox = () => {
           createdAt: serverTimestamp(),
           status: 'sent'
         },
-        updatedAt: serverTimestamp(),
-        ...buildUnreadUpdates()
+        ...buildConvSendPatch()
       });
+      applyBlockedSendCountIncrement();
     } catch (err) {
       console.error('Start game failed:', err);
       setError('Could not launch mini-game.');
@@ -524,7 +557,7 @@ const ChatBox = () => {
   }, []);
 
   const handleSendDoodle = async (file) => {
-    if (!file || !user?._id || !selectedChat?._id || isBlocked) return;
+    if (!file || !user?._id || !selectedChat?._id || isSendDisabled) return;
     setError(null);
     const imageUrl = await uploadImageWithFallback(
       file,
@@ -547,9 +580,9 @@ const ChatBox = () => {
         createdAt: serverTimestamp(),
         status: 'sent'
       },
-      updatedAt: serverTimestamp(),
-      ...buildUnreadUpdates()
+      ...buildConvSendPatch()
     });
+    applyBlockedSendCountIncrement();
   };
 
   const handleSlashSelect = (cmd) => {
@@ -615,7 +648,7 @@ const ChatBox = () => {
       await sendImage();
       return;
     }
-    if (!newMessage.trim() || !user?._id || !selectedChat?._id || isBlocked) return;
+    if (!newMessage.trim() || !user?._id || !selectedChat?._id || isSendDisabled) return;
 
     const rawCmd = newMessage.trim().toLowerCase();
     if (!editingMessage) {
@@ -722,11 +755,11 @@ const ChatBox = () => {
           createdAt: serverTimestamp(),
           status: 'sent'
         },
-        updatedAt: serverTimestamp(),
-        ...buildUnreadUpdates()
+        ...buildConvSendPatch()
       };
 
       await updateDoc(convRef, convUpdate);
+      applyBlockedSendCountIncrement();
     } catch (err) {
       console.error("Error sending message:", err);
       setError(`Send failed: ${err.message}`);
@@ -766,7 +799,7 @@ const ChatBox = () => {
   };
 
   const sendImage = async () => {
-    if (!imagePreview?.file || uploading || isBlocked) return;
+    if (!imagePreview?.file || uploading || isSendDisabled) return;
     setUploading(true);
     setUploadProgress(0);
     setError(null);
@@ -792,9 +825,9 @@ const ChatBox = () => {
       const convRef = doc(db, 'conversations', selectedChat._id);
       await updateDoc(convRef, {
         lastMessage: { text: caption ? `📷 ${caption}` : '📷 Photo', senderId: user._id, createdAt: serverTimestamp(), status: 'sent' },
-        updatedAt: serverTimestamp(),
-        ...buildUnreadUpdates()
+        ...buildConvSendPatch()
       });
+      applyBlockedSendCountIncrement();
 
       setImagePreview(null);
       setNewMessage('');
@@ -808,7 +841,7 @@ const ChatBox = () => {
 
   // Voice recording handlers
   const startRecording = async () => {
-    if (isBlocked || isRecording) return;
+    if (isSendDisabled || isRecording) return;
     setError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('Microphone requires HTTPS (or Chrome insecure-origin flag for LAN IP).');
@@ -890,9 +923,9 @@ const ChatBox = () => {
 
         await updateDoc(doc(db, 'conversations', selectedChat._id), {
           lastMessage: { text: '🎤 Voice message', senderId: user._id, createdAt: serverTimestamp(), status: 'sent' },
-          updatedAt: serverTimestamp(),
-          ...buildUnreadUpdates()
+          ...buildConvSendPatch()
         });
+        applyBlockedSendCountIncrement();
       } catch (err) {
         console.error('Voice upload error:', err);
         setError(err?.message || 'Failed to send voice message.');
@@ -1035,7 +1068,7 @@ const ChatBox = () => {
   };
 
   const handleCreatePoll = async (pollData) => {
-    if (!user?._id || !selectedChat?._id || isBlocked) return;
+    if (!user?._id || !selectedChat?._id || isSendDisabled) return;
     try {
       await addDoc(collection(db, 'messages'), {
         conversationId: selectedChat._id,
@@ -1055,9 +1088,9 @@ const ChatBox = () => {
           createdAt: serverTimestamp(),
           status: 'sent'
         },
-        updatedAt: serverTimestamp(),
-        ...buildUnreadUpdates()
+        ...buildConvSendPatch()
       });
+      applyBlockedSendCountIncrement();
     } catch (err) {
       console.error('Create poll failed:', err);
       setError('Could not create poll.');
@@ -1093,7 +1126,7 @@ const ChatBox = () => {
   };
 
   const sendSticker = async (stickerUrl) => {
-    if (!stickerUrl || !user?._id || !selectedChat?._id || isBlocked) return;
+    if (!stickerUrl || !user?._id || !selectedChat?._id || isSendDisabled) return;
 
     const replyPayload = replyingTo
       ? {
@@ -1147,9 +1180,9 @@ const ChatBox = () => {
           createdAt: serverTimestamp(),
           status: 'sent'
         },
-        updatedAt: serverTimestamp(),
-        ...buildUnreadUpdates()
+        ...buildConvSendPatch()
       });
+      applyBlockedSendCountIncrement();
     } catch (err) {
       console.error('Error sending sticker:', err);
       setError(`Send failed: ${err.message}`);
@@ -1179,16 +1212,7 @@ const ChatBox = () => {
 
     try {
       setLoading(true);
-      const q = query(collection(db, 'messages'), where('conversationId', '==', selectedChat._id));
-      const snapshot = await getDocs(q);
-
-      // Chunk deletions to respect Firestore's 500-operation batch limit
-      const docs = snapshot.docs;
-      for (let i = 0; i < docs.length; i += 450) {
-        const batch = writeBatch(db);
-        docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
+      await clearConversationMessages(selectedChat._id);
 
       await updateDoc(doc(db, 'conversations', selectedChat._id), {
         lastMessage: null,
@@ -1205,18 +1229,27 @@ const ChatBox = () => {
     }
   };
 
+  const handleDeleteChat = async () => {
+    if (!selectedChat?._id || !user?._id) return;
+    setDeletingChat(true);
+    try {
+      const deletedId = selectedChat._id;
+      await deleteConversation(selectedChat, user, updateSettings);
+      setChats((prev) => prev.filter((c) => c._id !== deletedId));
+      setConfirmDeleteChat(false);
+      setSelectedChat(null);
+    } catch (err) {
+      console.error('Delete chat failure:', err);
+      setError('Failed to delete conversation. Please try again.');
+    } finally {
+      setDeletingChat(false);
+    }
+  };
+
   const handleBlockUser = async () => {
     if (!user?._id || !otherParticipant?._id) return;
-
-    const isCurrentlyBlocked = user.blockedUsers?.includes(otherParticipant._id);
-    const updatedBlockedUsers = isCurrentlyBlocked
-      ? user.blockedUsers.filter(id => id !== otherParticipant._id)
-      : [...(user.blockedUsers || []), otherParticipant._id];
-
     try {
-      await updateDoc(doc(db, 'users', user._id), {
-        blockedUsers: updatedBlockedUsers
-      });
+      await toggleUserBlock(user, otherParticipant._id, selectedChat?._id);
     } catch (err) {
       console.error("Profile update failure:", err);
       setError("Profile update failed.");
@@ -1263,20 +1296,43 @@ const ChatBox = () => {
     }
   };
 
+  const customWallpaperUrl = wallpaper === 'custom' && user?.chatWallpaperImage ? user.chatWallpaperImage : '';
+  const customWallpaperDimOpacity =
+    user?.chatWallpaperDim === 'light' ? 0.2 : user?.chatWallpaperDim === 'dark' ? 0.65 : 0.4;
+
   const wallpaperClass =
-    wallpaper === 'auto'
-      ? 'wallpaper-theme'
-      : wallpaper === 'doodle'
-        ? 'doodle-bg'
-        : wallpaper === 'dots'
-          ? 'wallpaper-dots'
-          : wallpaper === 'grid'
-            ? 'wallpaper-grid'
-            : wallpaper === 'aurora'
-              ? 'wallpaper-aurora'
-              : wallpaper === 'sunset'
-                ? 'wallpaper-sunset'
-                : '';
+    customWallpaperUrl
+      ? ''
+      : wallpaper === 'auto'
+        ? 'wallpaper-theme'
+        : wallpaper === 'doodle'
+          ? 'doodle-bg'
+          : wallpaper === 'dots'
+            ? 'wallpaper-dots'
+            : wallpaper === 'grid'
+              ? 'wallpaper-grid'
+              : wallpaper === 'aurora'
+                ? 'wallpaper-aurora'
+                : wallpaper === 'sunset'
+                  ? 'wallpaper-sunset'
+                  : '';
+
+  const renderWallpaperOverlay = () => {
+    if (customWallpaperUrl) {
+      return (
+        <div
+          className="pointer-events-none absolute inset-0 z-[1] bg-cover bg-center"
+          style={{ backgroundImage: `url("${customWallpaperUrl}")` }}
+        >
+          <div
+            className="w-full h-full"
+            style={{ backgroundColor: `rgba(0, 0, 0, ${customWallpaperDimOpacity})` }}
+          />
+        </div>
+      );
+    }
+    return wallpaperClass ? <div className={wallpaperClass} /> : null;
+  };
 
   if (!selectedChat) {
     const welcomeCards = [
@@ -1312,7 +1368,7 @@ const ChatBox = () => {
 
     return (
       <div className="h-full flex flex-col items-center justify-center text-center px-6 relative bg-neo-bg overflow-hidden group">
-        {wallpaperClass && <div className={wallpaperClass} />}
+        {renderWallpaperOverlay()}
 
         <div className="relative z-10 flex flex-col items-center max-w-md">
           <motion.div
@@ -1377,8 +1433,8 @@ const ChatBox = () => {
 
   return (
     <div className="w-full max-w-full min-w-0 h-full flex flex-col relative bg-neo-bg overflow-hidden">
-      {/* Wallpaper Pattern Overlay */}
-      {wallpaperClass && <div className={wallpaperClass} />}
+      {/* Wallpaper Pattern / Photo Overlay */}
+      {renderWallpaperOverlay()}
 
       {/* Group Info Drawer */}
       <GroupInfoDrawer isOpen={isGroupInfoOpen} onClose={() => setIsGroupInfoOpen(false)} />
@@ -1479,7 +1535,7 @@ const ChatBox = () => {
               <Clock size={11} /> {user.disappearingMessages}
             </span>
           )}
-          {!selectedChat?.isGroup && otherParticipant?._id && !isBlocked && (
+          {!selectedChat?.isGroup && otherParticipant?._id && !isAnyBlockActive && (
             <>
               <motion.button
                 type="button"
@@ -1568,9 +1624,10 @@ const ChatBox = () => {
             isArchived={isChatArchived}
             onToggleArchive={() => toggleChatPreference('archivedChats')}
             onClearChat={handleClearChat}
+            onDeleteChat={() => setConfirmDeleteChat(true)}
             onBlockUser={handleBlockUser}
             onLeaveGroup={handleLeaveGroup}
-            isBlocked={isBlocked}
+            isBlocked={isBlockedByMe}
           />
         </div>
       </div>
@@ -1902,7 +1959,7 @@ const ChatBox = () => {
           )}
         </AnimatePresence>
 
-        {/* Active Voice Recording Bar OR Message Input Capsule */}
+        {/* Active Voice Recording Bar, Blocked Banner, OR Message Input Capsule */}
         {isRecording ? (
           <div className="relative neo-glass rounded-full flex items-center justify-between px-4 py-2.5 border-neo-pink/50">
             <div className="flex items-center gap-3">
@@ -1929,8 +1986,38 @@ const ChatBox = () => {
               </button>
             </div>
           </div>
+        ) : isSendDisabled ? (
+          <div className="w-full rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <UserX size={17} className="text-rose-400 flex-shrink-0" />
+              <p className="text-xs font-semibold text-neo-text truncate">
+                {isBlockedByMe
+                  ? `You blocked ${otherParticipant?.username || 'this contact'}. Unblock to message or call.`
+                  : `You've been blocked · ${BLOCK_MESSAGE_LIMIT}/${BLOCK_MESSAGE_LIMIT} messages sent. Sending locked.`}
+              </p>
+            </div>
+            {isBlockedByMe && (
+              <button
+                type="button"
+                onClick={handleBlockUser}
+                className="px-3.5 py-1.5 rounded-xl bg-neo-primary text-black text-[11px] font-black uppercase tracking-wider flex-shrink-0 hover:opacity-90"
+              >
+                Unblock
+              </button>
+            )}
+          </div>
         ) : (
           <form onSubmit={sendMessage} className="w-full relative group">
+            {isBlockedByOther && (
+              <div className="mb-2 px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-amber-200 truncate">
+                  You&apos;ve been blocked · Only {remainingBlockedMessages} of {BLOCK_MESSAGE_LIMIT} messages left
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black font-mono text-[10px] flex-shrink-0">
+                  {blockedSentCount}/{BLOCK_MESSAGE_LIMIT}
+                </span>
+              </div>
+            )}
             {/* Active Ghost / Screen FX Pills */}
             {(ghostMode || selectedEffect) && (
               <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
@@ -1957,7 +2044,7 @@ const ChatBox = () => {
 
             {/* Cosmic Tools & FX Popover */}
             <AnimatePresence>
-              {showToolsTray && !isBlocked && (
+              {showToolsTray && !isSendDisabled && (
                 <motion.div
                   initial={{ opacity: 0, y: 10, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -2067,7 +2154,7 @@ const ChatBox = () => {
 
             {/* Slash Command Palette */}
             <AnimatePresence>
-              {newMessage.startsWith('/') && !editingMessage && !isBlocked && (
+              {newMessage.startsWith('/') && !editingMessage && !isSendDisabled && (
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -2111,7 +2198,7 @@ const ChatBox = () => {
               <div className="flex items-center gap-0.5 md:gap-1">
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     if (showEmojiPicker && pickerMode === 'emojis') {
@@ -2121,14 +2208,14 @@ const ChatBox = () => {
                       setShowEmojiPicker(true);
                     }
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-amber-400 bg-amber-500/15 opacity-100' : 'text-amber-400/80 hover:text-amber-300 hover:bg-amber-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-amber-400 bg-amber-500/15 opacity-100' : 'text-amber-400/80 hover:text-amber-300 hover:bg-amber-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Emoji Picker"
                 >
                   <Smile className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </motion.button>
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     if (showEmojiPicker && pickerMode === 'stickers') {
@@ -2138,7 +2225,7 @@ const ChatBox = () => {
                       setShowEmojiPicker(true);
                     }
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-pink-400 bg-pink-500/15 opacity-100' : 'text-pink-400/80 hover:text-pink-300 hover:bg-pink-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-pink-400 bg-pink-500/15 opacity-100' : 'text-pink-400/80 hover:text-pink-300 hover:bg-pink-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Stickers"
                 >
                   <Sticker className="w-[18px] h-[18px] md:w-5 md:h-5" />
@@ -2152,43 +2239,43 @@ const ChatBox = () => {
                 />
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`neo-btn-icon !p-1.5 text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Upload Photo"
                 >
                   <Paperclip className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </motion.button>
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     setShowEmojiPicker(false);
                     setShowToolsTray((prev) => !prev);
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-emerald-400 bg-emerald-500/15 opacity-100' : 'text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-emerald-400 bg-emerald-500/15 opacity-100' : 'text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Games, Doodle, Polls, Ghost & FX"
                 >
                   <Plus className={`w-[18px] h-[18px] md:w-5 md:h-5 transition-transform ${showToolsTray ? 'rotate-45' : ''}`} />
                 </motion.button>
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => setIsPollModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-violet-400/80 hover:text-violet-300 hover:bg-violet-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-violet-400/80 hover:text-violet-300 hover:bg-violet-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Create Poll"
                 >
                   <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
                 </motion.button>
                 <motion.button
                   type="button"
-                  disabled={isBlocked}
+                  disabled={isSendDisabled}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => setIsGameModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-orange-400/80 hover:text-orange-300 hover:bg-orange-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-orange-400/80 hover:text-orange-300 hover:bg-orange-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Play Mini-Game"
                 >
                   <Gamepad2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
@@ -2202,12 +2289,12 @@ const ChatBox = () => {
                 onChange={(e) => handleTypingChange(e.target.value)}
                 onPaste={handlePaste}
                 onBlur={clearTyping}
-                disabled={isBlocked}
-                placeholder={isBlocked ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
-                className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isBlocked ? 'opacity-30' : ''}`}
+                disabled={isSendDisabled}
+                placeholder={isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
+                className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isSendDisabled ? 'opacity-30' : ''}`}
               />
 
-              {(newMessage.trim() || imagePreview) && !isBlocked ? (
+              {(newMessage.trim() || imagePreview) && !isSendDisabled ? (
                 <motion.button
                   type="submit"
                   disabled={uploading}
@@ -2221,11 +2308,11 @@ const ChatBox = () => {
               ) : (
                 <motion.button
                   type="button"
-                  disabled={isBlocked || uploading}
+                  disabled={isSendDisabled || uploading}
                   whileHover={{ scale: 1.08 }}
                   whileTap={{ scale: 0.9 }}
                   onClick={startRecording}
-                  className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/30 ${isBlocked ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
+                  className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/30 ${isSendDisabled ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
                   title="Record Voice Message"
                 >
                   <Mic className="w-[18px] h-[18px]" />
@@ -2381,9 +2468,10 @@ const ChatBox = () => {
         isOpen={isContactDrawerOpen}
         onClose={() => setIsContactDrawerOpen(false)}
         contact={otherParticipant}
-        isBlocked={isBlocked}
+        isBlocked={isBlockedByMe}
         onToggleBlock={handleBlockUser}
         onClearChat={handleClearChat}
+        onDeleteChat={() => setConfirmDeleteChat(true)}
       />
 
       {/* Theme Selector Modal */}
@@ -2433,6 +2521,59 @@ const ChatBox = () => {
 
       {/* Full-Screen Particle FX Overlay */}
       <EffectOverlay activeEffect={activeEffect} />
+
+      {/* Delete Chat Confirmation Modal */}
+      <AnimatePresence>
+        {confirmDeleteChat && (
+          <div className="fixed inset-0 z-[215] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !deletingChat && setConfirmDeleteChat(false)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 12 }}
+              className="relative w-full max-w-sm rounded-[28px] bg-neo-surface border border-neo-border p-6 shadow-2xl text-center space-y-4 z-10"
+            >
+              <div className="w-14 h-14 mx-auto rounded-full bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400">
+                <Trash2 size={24} />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-base font-black uppercase tracking-wider text-neo-text">
+                  {selectedChat?.isGroup ? 'Delete Group Chat?' : 'Delete Chat?'}
+                </h3>
+                <p className="text-xs text-neo-text-dim leading-relaxed">
+                  {selectedChat?.isGroup && selectedChat?.createdBy !== user?._id
+                    ? `Leave "${selectedChat?.groupName}" and remove it from your chat list?`
+                    : `Permanently delete this conversation and all its messages? This cannot be undone.`}
+                </p>
+              </div>
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingChat}
+                  onClick={() => setConfirmDeleteChat(false)}
+                  className="flex-1 py-2.5 rounded-2xl border border-neo-border text-xs font-bold text-neo-text-dim hover:text-neo-text"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingChat}
+                  onClick={handleDeleteChat}
+                  className="flex-1 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                >
+                  {deletingChat ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Same Wi-Fi / Hotspot Notice Before Calling */}
       <AnimatePresence>

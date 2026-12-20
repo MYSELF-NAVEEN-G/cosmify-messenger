@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 
-const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onClearChat }) => {
+const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onClearChat, onDeleteChat }) => {
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   if (!contact) return null;
@@ -138,10 +138,23 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, onToggleBlock, onC
                       onClose();
                       onClearChat();
                     }}
-                    className="w-full flex items-center justify-center gap-2.5 py-3 rounded-2xl bg-neo-surface border border-neo-border text-neo-text-dim hover:text-neo-pink text-xs font-bold uppercase tracking-widest transition-colors"
+                    className="w-full flex items-center justify-center gap-2.5 py-3 rounded-2xl bg-neo-surface border border-neo-border text-neo-text-dim hover:text-amber-300 text-xs font-bold uppercase tracking-widest transition-colors"
                   >
                     <Trash2 size={15} />
                     Clear Conversation
+                  </button>
+                )}
+                {onDeleteChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onDeleteChat();
+                    }}
+                    className="w-full flex items-center justify-center gap-2.5 py-3 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400 hover:bg-rose-500/25 text-xs font-bold uppercase tracking-widest transition-colors"
+                  >
+                    <Trash2 size={15} />
+                    Delete Chat
                   </button>
                 )}
               </div>

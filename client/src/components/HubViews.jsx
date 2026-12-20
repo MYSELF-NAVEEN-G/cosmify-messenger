@@ -37,9 +37,9 @@ import {
   Hash,
   Shuffle
 } from 'lucide-react';
-import { moodPresets } from '../utils/themes';
 import { ARCADE_GAMES, createGamePayload } from '../utils/games';
 import StoryModal from './StoryModal';
+import VibePicker from './VibePicker';
 
 export const FindPeopleHub = ({ onSwitchToChat }) => {
   const { user, chats, setSelectedChat } = useChat();
@@ -442,28 +442,11 @@ export const OrbitHub = ({ onSwitchToChat }) => {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {moodPresets.map((m) => {
-            const val = m.emoji ? `${m.emoji} ${m.label}` : '';
-            const active = (user?.mood || '') === val;
-            return (
-              <motion.button
-                key={m.id}
-                type="button"
-                whileHover={{ scale: 1.07 }}
-                whileTap={{ scale: 0.92 }}
-                onClick={() => updateSettings({ mood: val })}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
-                  active
-                    ? 'bg-emerald-400 text-slate-950 border-emerald-400 shadow-sm shadow-emerald-500/30'
-                    : 'bg-neo-surface/85 border-neo-border text-neo-text-dim hover:border-emerald-400/50 hover:text-neo-text'
-                }`}
-              >
-                {m.emoji ? `${m.emoji} ${m.label}` : m.label}
-              </motion.button>
-            );
-          })}
-        </div>
+        <VibePicker
+          currentMood={user?.mood || ''}
+          onSelectMood={(val) => updateSettings({ mood: val })}
+          accent="emerald"
+        />
       </motion.div>
 
       {/* Stories Bento Grid */}
