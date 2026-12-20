@@ -50,7 +50,9 @@ import {
   Gamepad2,
   Ghost,
   Wand2,
-  Palette
+  Palette,
+  PanelRight,
+  Star
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -67,9 +69,13 @@ import DoodleModal from './DoodleModal';
 import GameModal from './GameModal';
 import EffectOverlay from './EffectOverlay';
 import { themes } from '../utils/themes';
+import { createGamePayload, applyGameMove } from '../utils/games';
 
 const SLASH_COMMANDS = [
-  { cmd: '/c4', desc: 'Start Connect 4 Arena (🔴 vs 🟡)' },
+  { cmd: '/quiz', desc: 'Play Anime & Hero Emoji Quiz 🧩' },
+  { cmd: '/math', desc: 'Speed Math Blitz Duel ⚡' },
+  { cmd: '/wyr', desc: 'Start Would You Rather debate 🤔' },
+  { cmd: '/guess', desc: 'Crack secret 1–50 Number Hunt 🔢' },
   { cmd: '/ttt', desc: 'Start a live Tic-Tac-Toe duel' },
   { cmd: '/rps', desc: 'Challenge to Rock Paper Scissors' },
   { cmd: '/memory', desc: 'Play Cosmic Memory Pair Flip' },
@@ -88,84 +94,6 @@ const SLASH_COMMANDS = [
   { cmd: '/spoiler', desc: 'Wrap hidden ||spoiler text||' },
   { cmd: '/spark', desc: 'Send a hype anime spark!' }
 ];
-
-const TTT_WIN_LINES = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8],
-  [0, 3, 6], [1, 4, 7], [2, 5, 8],
-  [0, 4, 8], [2, 4, 6]
-];
-
-const MEMORY_EMOJIS = ['⚡', '🔥', '🚀', '🐉', '🎮', '🌟'];
-
-const buildMemoryDeck = () => {
-  const deck = [...MEMORY_EMOJIS, ...MEMORY_EMOJIS];
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
-};
-
-const HANGMAN_WORDS = [
-  'PIKACHU',
-  'OMNITRIX',
-  'DORAEMON',
-  'SHINCHAN',
-  'DRACONIUM',
-  'NARUTO',
-  'RASENGAN',
-  'COSMIFY',
-  'SUPERSAIYAN',
-  'SPIDERMAN',
-  'STARLIGHT',
-  'GALAXY'
-];
-
-const TOD_PROMPTS = {
-  truth: [
-    'Who was your favorite cartoon hero growing up?',
-    'What is the funniest text you accidentally sent to the wrong chat?',
-    'If you could have one Doraemon gadget for a week, which one would you pick?',
-    'What song do you secretly replay on repeat?',
-    'Which friend in this app texts back the fastest?'
-  ],
-  dare: [
-    'Send a Doodle drawing of a Pikachu or alien in 20 seconds!',
-    'Reply to your next 3 messages using ONLY emojis or stickers!',
-    'Set your Vibe badge to "🎮 Gaming" for the next hour!',
-    'Send a Ghost 10s secret compliment right now!',
-    'Challenge the next person who replies to a Connect 4 match!'
-  ]
-};
-
-const checkConnect4Win = (board) => {
-  const ROWS = 6;
-  const COLS = 7;
-  const directions = [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-    [1, -1]
-  ];
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const sym = board[r * COLS + c];
-      if (!sym) continue;
-      for (const [dr, dc] of directions) {
-        const cells = [r * COLS + c];
-        for (let k = 1; k < 4; k++) {
-          const nr = r + dr * k;
-          const nc = c + dc * k;
-          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) break;
-          if (board[nr * COLS + nc] !== sym) break;
-          cells.push(nr * COLS + nc);
-        }
-        if (cells.length === 4) return cells;
-      }
-    }
-  }
-  return null;
-};
 
 const formatLastSeen = (ts) => {
   if (!ts) return 'offline';
@@ -217,6 +145,7 @@ const ChatBox = () => {
   const [isSharedMediaOpen, setIsSharedMediaOpen] = useState(false);
   const [isDoodleModalOpen, setIsDoodleModalOpen] = useState(false);
   const [isGameModalOpen, setIsGameModalOpen] = useState(false);
+  const [showContextDeck, setShowContextDeck] = useState(true);
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [ghostMode, setGhostMode] = useState(false);
   const [selectedEffect, setSelectedEffect] = useState(null);
@@ -481,7 +410,7 @@ const ChatBox = () => {
     if (typingClearTimeoutRef.current) clearTimeout(typingClearTimeoutRef.current);
     updateDoc(doc(db, 'conversations', selectedChat._id), {
       [`typing.${user._id}`]: deleteField()
-    }).catch(() => {});
+    }).catch(() => { });
   }, [selectedChat?._id, user?._id]);
 
   const saveDraft = (chatId, textVal) => {
@@ -510,7 +439,7 @@ const ChatBox = () => {
       lastTypingSentRef.current = now;
       updateDoc(doc(db, 'conversations', selectedChat._id), {
         [`typing.${user._id}`]: now
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     if (typingClearTimeoutRef.current) clearTimeout(typingClearTimeoutRef.current);
@@ -546,81 +475,7 @@ const ChatBox = () => {
 
   const handleStartGame = async (gameType, opts = {}) => {
     if (!user?._id || !selectedChat?._id || isBlocked) return;
-
-    let gamePayload;
-    let previewLabel;
-
-    if (gameType === 'ttt') {
-      gamePayload = {
-        type: 'ttt',
-        board: Array(9).fill(''),
-        players: { X: user._id },
-        turnSymbol: 'O',
-        turnUid: null,
-        winner: null,
-        winnerSymbol: null,
-        winLine: null,
-        isDraw: false
-      };
-      previewLabel = '🎮 Tic-Tac-Toe Duel';
-    } else if (gameType === 'c4') {
-      gamePayload = {
-        type: 'c4',
-        board: Array(42).fill(''),
-        players: { R: user._id },
-        turnSymbol: 'R',
-        winner: null,
-        winnerSymbol: null,
-        winCells: null,
-        isDraw: false
-      };
-      previewLabel = '🔴🟡 Connect 4 Arena';
-    } else if (gameType === 'memory') {
-      gamePayload = {
-        type: 'memory',
-        cards: buildMemoryDeck(),
-        matched: [],
-        flipped: [],
-        scores: { [user._id]: 0 },
-        names: { [user._id]: user.username || 'Player 1' },
-        winner: null,
-        winnerName: null,
-        isDraw: false
-      };
-      previewLabel = '🎴 Cosmic Memory Flip';
-    } else if (gameType === 'hangman') {
-      const pickedWord =
-        opts.customWord && opts.customWord.length >= 3
-          ? opts.customWord
-          : HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)];
-      gamePayload = {
-        type: 'hangman',
-        word: pickedWord,
-        guessed: [],
-        wrongCount: 0,
-        winner: null,
-        isDraw: false
-      };
-      previewLabel = '🔤 Word Guess Duel';
-    } else if (gameType === 'tod') {
-      gamePayload = {
-        type: 'tod',
-        mode: null,
-        prompt: null,
-        pickerName: null
-      };
-      previewLabel = '🔥 Truth or Dare';
-    } else {
-      gamePayload = {
-        type: 'rps',
-        choices: {},
-        names: { [user._id]: user.username || 'Player 1' },
-        winner: null,
-        winnerName: null,
-        isDraw: false
-      };
-      previewLabel = '✊✋✌️ Rock Paper Scissors';
-    }
+    const { gamePayload, previewLabel } = createGamePayload(gameType, user, opts);
     try {
       await addDoc(collection(db, 'messages'), {
         conversationId: selectedChat._id,
@@ -651,300 +506,9 @@ const ChatBox = () => {
 
   const handleGameMove = async (msg, payload) => {
     if (!msg?._id || !msg.game || !user?._id) return;
-    const game = msg.game;
-
-    if (game.type === 'ttt') {
-      if (payload.rematch) {
-        const resetGame = {
-          type: 'ttt',
-          board: Array(9).fill(''),
-          players: { X: user._id },
-          turnSymbol: 'O',
-          turnUid: null,
-          winner: null,
-          winnerSymbol: null,
-          winLine: null,
-          isDraw: false
-        };
-        await updateDoc(doc(db, 'messages', msg._id), { game: resetGame }).catch(console.error);
-        return;
-      }
-
-      if (game.winner || game.isDraw) return;
-      const idx = payload.index;
-      const board = [...(game.board || Array(9).fill(''))];
-      if (board[idx]) return;
-
-      const players = { ...(game.players || {}) };
-      let mySymbol = null;
-      if (players.X === user._id) mySymbol = 'X';
-      else if (players.O === user._id) mySymbol = 'O';
-      else if (!players.O) {
-        players.O = user._id;
-        mySymbol = 'O';
-      } else {
-        return;
-      }
-
-      // First move allowed by creator as X if board is completely empty, otherwise enforce turnSymbol
-      const isEmptyBoard = board.every((c) => !c);
-      const expectedSymbol = isEmptyBoard ? mySymbol : (game.turnSymbol || 'X');
-      if (!isEmptyBoard && mySymbol !== expectedSymbol) return;
-
-      board[idx] = mySymbol;
-
-      let winLine = null;
-      for (const line of TTT_WIN_LINES) {
-        const [a, b, c] = line;
-        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-          winLine = line;
-          break;
-        }
-      }
-      const isDraw = !winLine && board.every(Boolean);
-      const nextSymbol = mySymbol === 'X' ? 'O' : 'X';
-
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: {
-          ...game,
-          board,
-          players,
-          turnSymbol: nextSymbol,
-          turnUid: players[nextSymbol] || null,
-          winner: winLine ? user._id : null,
-          winnerSymbol: winLine ? mySymbol : null,
-          winLine,
-          isDraw
-        }
-      }).catch(console.error);
-      return;
-    }
-
-    if (game.type === 'rps') {
-      if (payload.rematch) {
-        await updateDoc(doc(db, 'messages', msg._id), {
-          game: {
-            type: 'rps',
-            choices: {},
-            names: { [user._id]: user.username || 'Player 1' },
-            winner: null,
-            winnerName: null,
-            isDraw: false
-          }
-        }).catch(console.error);
-        return;
-      }
-
-      const move = payload.rpsMove;
-      if (!move) return;
-      const choices = { ...(game.choices || {}) };
-      const names = { ...(game.names || {}), [user._id]: user.username || 'Player' };
-      if (choices[user._id] || Object.keys(choices).length >= 2) return;
-      choices[user._id] = move;
-
-      const entries = Object.entries(choices);
-      let winner = null;
-      let winnerName = null;
-      let isDraw = false;
-
-      if (entries.length >= 2) {
-        const [[u1, m1], [u2, m2]] = entries;
-        if (m1 === m2) {
-          isDraw = true;
-        } else if (
-          (m1 === 'rock' && m2 === 'scissors') ||
-          (m1 === 'paper' && m2 === 'rock') ||
-          (m1 === 'scissors' && m2 === 'paper')
-        ) {
-          winner = u1;
-          winnerName = names[u1] || 'Player 1';
-        } else {
-          winner = u2;
-          winnerName = names[u2] || 'Player 2';
-        }
-      }
-
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: { ...game, choices, names, winner, winnerName, isDraw }
-      }).catch(console.error);
-      return;
-    }
-
-    if (game.type === 'c4') {
-      if (payload.rematch) {
-        await updateDoc(doc(db, 'messages', msg._id), {
-          game: {
-            type: 'c4',
-            board: Array(42).fill(''),
-            players: { R: user._id },
-            turnSymbol: 'R',
-            winner: null,
-            winnerSymbol: null,
-            winCells: null,
-            isDraw: false
-          }
-        }).catch(console.error);
-        return;
-      }
-
-      if (game.winner || game.isDraw || typeof payload.col !== 'number') return;
-      const COLS = 7;
-      const ROWS = 6;
-      const board = [...(game.board || Array(42).fill(''))];
-
-      const players = { ...(game.players || {}) };
-      let mySymbol = null;
-      if (players.R === user._id) mySymbol = 'R';
-      else if (players.Y === user._id) mySymbol = 'Y';
-      else if (!players.Y) {
-        players.Y = user._id;
-        mySymbol = 'Y';
-      } else {
-        return;
-      }
-
-      const isEmptyBoard = board.every((c) => !c);
-      if (!isEmptyBoard && mySymbol !== (game.turnSymbol || 'R')) return;
-
-      let targetCell = -1;
-      for (let r = ROWS - 1; r >= 0; r--) {
-        const idx = r * COLS + payload.col;
-        if (!board[idx]) {
-          targetCell = idx;
-          break;
-        }
-      }
-      if (targetCell === -1) return;
-
-      board[targetCell] = mySymbol;
-      const winCells = checkConnect4Win(board);
-      const isDraw = !winCells && board.every(Boolean);
-      const nextSymbol = mySymbol === 'R' ? 'Y' : 'R';
-
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: {
-          ...game,
-          board,
-          players,
-          turnSymbol: nextSymbol,
-          winner: winCells ? user._id : null,
-          winnerSymbol: winCells ? mySymbol : null,
-          winCells,
-          isDraw
-        }
-      }).catch(console.error);
-      return;
-    }
-
-    if (game.type === 'memory') {
-      if (payload.rematch) {
-        await updateDoc(doc(db, 'messages', msg._id), {
-          game: {
-            type: 'memory',
-            cards: buildMemoryDeck(),
-            matched: [],
-            flipped: [],
-            scores: { [user._id]: 0 },
-            names: { [user._id]: user.username || 'Player 1' },
-            winner: null,
-            winnerName: null,
-            isDraw: false
-          }
-        }).catch(console.error);
-        return;
-      }
-
-      if (game.winner || game.isDraw || typeof payload.cardIndex !== 'number') return;
-      const cards = game.cards || [];
-      const matched = [...(game.matched || [])];
-      let flipped = [...(game.flipped || [])];
-      const scores = { ...(game.scores || {}), [user._id]: game.scores?.[user._id] || 0 };
-      const names = { ...(game.names || {}), [user._id]: user.username || 'Player' };
-
-      if (matched.includes(payload.cardIndex)) return;
-      if (flipped.length >= 2) {
-        flipped = [];
-      }
-      if (flipped.includes(payload.cardIndex)) return;
-      flipped.push(payload.cardIndex);
-
-      if (flipped.length === 2) {
-        const [a, b] = flipped;
-        if (cards[a] && cards[a] === cards[b]) {
-          matched.push(a, b);
-          flipped = [];
-          scores[user._id] = (scores[user._id] || 0) + 1;
-        }
-      }
-
-      let winner = null;
-      let winnerName = null;
-      let isDraw = false;
-      if (matched.length >= cards.length && cards.length > 0) {
-        const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
-        if (sorted.length >= 2 && sorted[0][1] === sorted[1][1]) {
-          isDraw = true;
-        } else if (sorted.length > 0) {
-          winner = sorted[0][0];
-          winnerName = names[winner] || 'Player';
-        }
-      }
-
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: { ...game, matched, flipped, scores, names, winner, winnerName, isDraw }
-      }).catch(console.error);
-      return;
-    }
-
-    if (game.type === 'hangman') {
-      if (payload.rematch) {
-        const nextWord = HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)];
-        await updateDoc(doc(db, 'messages', msg._id), {
-          game: {
-            type: 'hangman',
-            word: nextWord,
-            guessed: [],
-            wrongCount: 0,
-            winner: null,
-            isDraw: false
-          }
-        }).catch(console.error);
-        return;
-      }
-
-      const letter = payload.letter;
-      if (!letter) return;
-      const word = game.word || 'COSMIFY';
-      const guessed = [...(game.guessed || [])];
-      if (guessed.includes(letter)) return;
-      guessed.push(letter);
-      const wrongCount = (game.wrongCount || 0) + (word.includes(letter) ? 0 : 1);
-      const solved = word.split('').every((ch) => guessed.includes(ch));
-
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: {
-          ...game,
-          guessed,
-          wrongCount,
-          winner: solved ? user._id : null,
-          isDraw: false
-        }
-      }).catch(console.error);
-      return;
-    }
-
-    if (game.type === 'tod' && payload.drawMode) {
-      const pool = TOD_PROMPTS[payload.drawMode] || TOD_PROMPTS.truth;
-      const prompt = pool[Math.floor(Math.random() * pool.length)];
-      await updateDoc(doc(db, 'messages', msg._id), {
-        game: {
-          ...game,
-          mode: payload.drawMode,
-          prompt,
-          pickerName: user.username || 'Player'
-        }
-      }).catch(console.error);
-    }
+    const nextGame = applyGameMove(msg.game, payload, user);
+    if (!nextGame) return;
+    await updateDoc(doc(db, 'messages', msg._id), { game: nextGame }).catch(console.error);
   };
 
   const handleGhostExpire = useCallback(async (msg) => {
@@ -995,40 +559,21 @@ const ChatBox = () => {
       setIsPollModalOpen(true);
       return;
     }
-    if (cmd === '/ttt') {
+    const gameSlashMap = {
+      '/quiz': 'quiz',
+      '/math': 'math',
+      '/wyr': 'wyr',
+      '/guess': 'guess',
+      '/ttt': 'ttt',
+      '/rps': 'rps',
+      '/memory': 'memory',
+      '/word': 'hangman',
+      '/tod': 'tod'
+    };
+    if (gameSlashMap[cmd]) {
       setNewMessage('');
       saveDraft(selectedChat?._id, '');
-      handleStartGame('ttt');
-      return;
-    }
-    if (cmd === '/c4') {
-      setNewMessage('');
-      saveDraft(selectedChat?._id, '');
-      handleStartGame('c4');
-      return;
-    }
-    if (cmd === '/memory') {
-      setNewMessage('');
-      saveDraft(selectedChat?._id, '');
-      handleStartGame('memory');
-      return;
-    }
-    if (cmd === '/word') {
-      setNewMessage('');
-      saveDraft(selectedChat?._id, '');
-      handleStartGame('hangman');
-      return;
-    }
-    if (cmd === '/tod') {
-      setNewMessage('');
-      saveDraft(selectedChat?._id, '');
-      handleStartGame('tod');
-      return;
-    }
-    if (cmd === '/rps') {
-      setNewMessage('');
-      saveDraft(selectedChat?._id, '');
-      handleStartGame('rps');
+      handleStartGame(gameSlashMap[cmd]);
       return;
     }
     if (cmd === '/doodle') {
@@ -1074,16 +619,7 @@ const ChatBox = () => {
 
     const rawCmd = newMessage.trim().toLowerCase();
     if (!editingMessage) {
-      if (rawCmd === '/poll') { handleSlashSelect('/poll'); return; }
-      if (rawCmd === '/ttt') { handleSlashSelect('/ttt'); return; }
-      if (rawCmd === '/c4') { handleSlashSelect('/c4'); return; }
-      if (rawCmd === '/memory') { handleSlashSelect('/memory'); return; }
-      if (rawCmd === '/word') { handleSlashSelect('/word'); return; }
-      if (rawCmd === '/tod') { handleSlashSelect('/tod'); return; }
-      if (rawCmd === '/rps') { handleSlashSelect('/rps'); return; }
-      if (rawCmd === '/doodle') { handleSlashSelect('/doodle'); return; }
-      if (rawCmd === '/ghost') { handleSlashSelect('/ghost'); return; }
-      if (['/confetti', '/hearts', '/lightning', '/fire'].includes(rawCmd)) {
+      if (['/poll', '/quiz', '/math', '/wyr', '/guess', '/ttt', '/memory', '/word', '/tod', '/rps', '/doodle', '/ghost', '/confetti', '/hearts', '/lightning', '/fire'].includes(rawCmd)) {
         handleSlashSelect(rawCmd);
         return;
       }
@@ -1120,13 +656,13 @@ const ChatBox = () => {
 
     const replyPayload = replyingTo
       ? {
-          _id: replyingTo._id,
-          senderName: replyingTo.senderName || otherParticipant?.username || 'User',
-          text: replyingTo.text || '',
-          imageUrl: replyingTo.imageUrl || null,
-          audioUrl: replyingTo.audioUrl || null,
-          stickerUrl: replyingTo.stickerUrl || null
-        }
+        _id: replyingTo._id,
+        senderName: replyingTo.senderName || otherParticipant?.username || 'User',
+        text: replyingTo.text || '',
+        imageUrl: replyingTo.imageUrl || null,
+        audioUrl: replyingTo.audioUrl || null,
+        stickerUrl: replyingTo.stickerUrl || null
+      }
       : null;
 
     const activeFx = selectedEffect;
@@ -1378,11 +914,11 @@ const ChatBox = () => {
       await updateDoc(doc(db, 'conversations', selectedChat._id), {
         lastMessage: newLast
           ? {
-              text: newLast.text || (newLast.stickerUrl ? '✨ Sticker' : newLast.imageUrl ? '📷 Photo' : newLast.audioUrl ? '🎤 Voice message' : ''),
-              senderId: newLast.senderId,
-              createdAt: serverTimestamp(),
-              status: newLast.status || 'sent'
-            }
+            text: newLast.text || (newLast.stickerUrl ? '✨ Sticker' : newLast.imageUrl ? '📷 Photo' : newLast.audioUrl ? '🎤 Voice message' : ''),
+            senderId: newLast.senderId,
+            createdAt: serverTimestamp(),
+            status: newLast.status || 'sent'
+          }
           : null
       });
     } catch (err) {
@@ -1438,10 +974,10 @@ const ChatBox = () => {
         pinnedMessage: isAlreadyPinned
           ? null
           : {
-              _id: msg._id,
-              senderName: msg.senderName || 'User',
-              text: msg.text || (msg.stickerUrl ? '✨ Sticker' : msg.imageUrl ? '📷 Photo' : msg.audioUrl ? '🎤 Voice message' : msg.poll ? `📊 ${msg.poll.question}` : 'Message')
-            }
+            _id: msg._id,
+            senderName: msg.senderName || 'User',
+            text: msg.text || (msg.stickerUrl ? '✨ Sticker' : msg.imageUrl ? '📷 Photo' : msg.audioUrl ? '🎤 Voice message' : msg.poll ? `📊 ${msg.poll.question}` : 'Message')
+          }
       });
     } catch (err) {
       console.error('Pin update failed:', err);
@@ -1561,13 +1097,13 @@ const ChatBox = () => {
 
     const replyPayload = replyingTo
       ? {
-          _id: replyingTo._id,
-          senderName: replyingTo.senderName || otherParticipant?.username || 'User',
-          text: replyingTo.text || '',
-          imageUrl: replyingTo.imageUrl || null,
-          audioUrl: replyingTo.audioUrl || null,
-          stickerUrl: replyingTo.stickerUrl || null
-        }
+        _id: replyingTo._id,
+        senderName: replyingTo.senderName || otherParticipant?.username || 'User',
+        text: replyingTo.text || '',
+        imageUrl: replyingTo.imageUrl || null,
+        audioUrl: replyingTo.audioUrl || null,
+        stickerUrl: replyingTo.stickerUrl || null
+      }
       : null;
 
     setReplyingTo(null);
@@ -1731,61 +1267,102 @@ const ChatBox = () => {
     wallpaper === 'auto'
       ? 'wallpaper-theme'
       : wallpaper === 'doodle'
-      ? 'doodle-bg'
-      : wallpaper === 'dots'
-      ? 'wallpaper-dots'
-      : wallpaper === 'grid'
-      ? 'wallpaper-grid'
-      : wallpaper === 'aurora'
-      ? 'wallpaper-aurora'
-      : wallpaper === 'sunset'
-      ? 'wallpaper-sunset'
-      : '';
+        ? 'doodle-bg'
+        : wallpaper === 'dots'
+          ? 'wallpaper-dots'
+          : wallpaper === 'grid'
+            ? 'wallpaper-grid'
+            : wallpaper === 'aurora'
+              ? 'wallpaper-aurora'
+              : wallpaper === 'sunset'
+                ? 'wallpaper-sunset'
+                : '';
 
   if (!selectedChat) {
+    const welcomeCards = [
+      {
+        icon: Gamepad2,
+        title: '9 Live Games',
+        desc: 'Emoji Quiz, Math Blitz, Number Hunt, WYR & more',
+        cardCls: 'bg-amber-500/15 border-amber-400/50 hover:border-amber-400',
+        iconCls: 'bg-amber-400 text-slate-950'
+      },
+      {
+        icon: Palette,
+        title: 'Hero Themes',
+        desc: 'Pokémon, Ben 10, Doraemon, Shinchan & more',
+        cardCls: 'bg-pink-500/15 border-pink-400/50 hover:border-pink-400',
+        iconCls: 'bg-pink-500 text-white'
+      },
+      {
+        icon: Paintbrush,
+        title: 'Neon Doodles',
+        desc: 'Draw freehand sketches directly in chat',
+        cardCls: 'bg-cyan-500/15 border-cyan-400/50 hover:border-cyan-400',
+        iconCls: 'bg-cyan-400 text-slate-950'
+      },
+      {
+        icon: Ghost,
+        title: 'Ghost & FX',
+        desc: 'Self-destruct secrets & screen confetti bursts',
+        cardCls: 'bg-emerald-500/15 border-emerald-400/50 hover:border-emerald-400',
+        iconCls: 'bg-emerald-400 text-slate-950'
+      }
+    ];
+
     return (
       <div className="h-full flex flex-col items-center justify-center text-center px-6 relative bg-neo-bg overflow-hidden group">
         {wallpaperClass && <div className={wallpaperClass} />}
+
         <div className="relative z-10 flex flex-col items-center max-w-md">
-          <div className="w-28 h-28 bg-neo-surface/80 rounded-[32px] flex items-center justify-center mb-6 relative border border-neo-border shadow-2xl overflow-hidden p-5 rotate-3 group-hover:rotate-0 transition-transform duration-300">
-            <div className="absolute inset-0 bg-neo-primary/15 blur-2xl animate-pulse" />
+          <motion.div
+            animate={{ y: [0, -8, 0], rotate: [2, -2, 2] }}
+            transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+            className="w-28 h-28 rounded-[32px] bg-neo-surface border-2 border-neo-primary/60 shadow-2xl mb-6 flex items-center justify-center relative overflow-hidden p-5"
+          >
             <Logo className="w-full h-full text-neo-primary drop-shadow-xl relative z-10" />
-          </div>
-          <h3 className="text-4xl font-black italic text-neo-text mb-2 tracking-tight uppercase">Cosmify Arcade</h3>
+          </motion.div>
+
+          <h3 className="text-4xl font-black italic text-neo-primary mb-2 tracking-tight uppercase">
+            Cosmify Arcade
+          </h3>
           <p className="text-neo-text-dim text-xs leading-relaxed font-semibold tracking-[0.2em] uppercase mb-6">
             Chat · Play Live Games · Share Doodles &amp; Stories
           </p>
 
-          <div className="grid grid-cols-2 gap-2.5 w-full mb-6 text-left">
-            {[
-              { icon: Gamepad2, title: '6 Live Games', desc: 'Connect 4, Memory, Word Duel, TTT, RPS & TOD' },
-              { icon: Palette, title: 'Hero Themes', desc: 'Pokémon, Ben 10, Doraemon, Shinchan & more' },
-              { icon: Paintbrush, title: 'Neon Doodles', desc: 'Draw freehand sketches directly in chat' },
-              { icon: Ghost, title: 'Ghost & FX', desc: 'Self-destruct secrets & screen confetti bursts' }
-            ].map((card) => {
+          <div className="grid grid-cols-2 gap-3 w-full mb-6 text-left">
+            {welcomeCards.map((card, idx) => {
               const Icon = card.icon;
               return (
-                <div
+                <motion.div
                   key={card.title}
-                  className="p-3 rounded-2xl bg-neo-surface/80 backdrop-blur-md border border-neo-border"
+                  initial={{ opacity: 0, y: 14, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 24, delay: idx * 0.06 }}
+                  whileHover={{ y: -4, scale: 1.03 }}
+                  className={`p-3.5 rounded-2xl backdrop-blur-md border transition-colors shadow-md ${card.cardCls}`}
                 >
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon size={14} className="text-neo-primary" />
-                    <span className="text-xs font-bold text-neo-text">{card.title}</span>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <div className={`w-6 h-6 rounded-lg flex items-center justify-center shadow ${card.iconCls}`}>
+                      <Icon size={13} />
+                    </div>
+                    <span className="text-xs font-black text-neo-text">{card.title}</span>
                   </div>
                   <p className="text-[10px] text-neo-text-dim leading-snug">{card.desc}</p>
-                </div>
+                </motion.div>
               );
             })}
           </div>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
             onClick={() => setIsThemeSelectorOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-neo-primary text-black text-xs font-black uppercase tracking-wider hover:opacity-90 transition-opacity shadow-lg shadow-neo-primary/25"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-neo-primary text-black text-xs font-black uppercase tracking-wider shadow-xl shadow-neo-primary/25"
           >
-            <Palette size={14} /> Explore Themes
-          </button>
+            <Palette size={15} /> Explore Themes
+          </motion.button>
         </div>
 
         <ThemeSelector
@@ -1904,8 +1481,10 @@ const ChatBox = () => {
           )}
           {!selectedChat?.isGroup && otherParticipant?._id && !isBlocked && (
             <>
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.12 }}
+                whileTap={{ scale: 0.9 }}
                 onClick={() => {
                   if (turnConfigured) {
                     startCall({ conversationId: selectedChat._id, peer: otherParticipant, callType: 'audio' });
@@ -1913,13 +1492,15 @@ const ChatBox = () => {
                     setPendingCallType('audio');
                   }
                 }}
-                className="neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+                className="neo-btn-icon !p-1.5 md:!p-2 text-emerald-400/90 hover:text-emerald-300 hover:bg-emerald-500/15"
                 title="Voice Call"
               >
                 <Phone size={18} className="md:w-[20px] md:h-[20px]" />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.12 }}
+                whileTap={{ scale: 0.9 }}
                 onClick={() => {
                   if (turnConfigured) {
                     startCall({ conversationId: selectedChat._id, peer: otherParticipant, callType: 'video' });
@@ -1927,28 +1508,40 @@ const ChatBox = () => {
                     setPendingCallType('video');
                   }
                 }}
-                className="neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+                className="neo-btn-icon !p-1.5 md:!p-2 text-sky-400/90 hover:text-sky-300 hover:bg-sky-500/15"
                 title="Video Call"
               >
                 <Video size={18} className="md:w-[20px] md:h-[20px]" />
-              </button>
+              </motion.button>
             </>
           )}
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.12, rotate: -8 }}
+            whileTap={{ scale: 0.9 }}
             onClick={() => setIsGameModalOpen(true)}
-            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 text-amber-400/90 hover:text-amber-300 hover:bg-amber-500/15"
             title="Cosmify Arcade Games"
           >
-            <Gamepad2 size={18} className="md:w-[20px] md:h-[20px] opacity-85" />
-          </button>
-          <button
+            <Gamepad2 size={18} className="md:w-[20px] md:h-[20px]" />
+          </motion.button>
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.12, rotate: 12 }}
+            whileTap={{ scale: 0.9 }}
             onClick={() => setIsThemeSelectorOpen(true)}
-            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 hover:text-neo-primary"
+            className="hidden sm:inline-flex neo-btn-icon !p-1.5 md:!p-2 text-pink-400/90 hover:text-pink-300 hover:bg-pink-500/15"
             title="Themes & Artwork"
           >
-            <Palette size={18} className="md:w-[20px] md:h-[20px] opacity-85" />
+            <Palette size={18} className="md:w-[20px] md:h-[20px]" />
+          </motion.button>
+          <button
+            type="button"
+            onClick={() => setShowContextDeck((d) => !d)}
+            className={`hidden xl:inline-flex neo-btn-icon !p-1.5 md:!p-2 ${showContextDeck ? 'bg-neo-primary/15 text-neo-primary' : ''}`}
+            title="Toggle Live Context Deck"
+          >
+            <PanelRight size={18} className="md:w-[20px] md:h-[20px]" />
           </button>
           <button
             type="button"
@@ -2063,7 +1656,7 @@ const ChatBox = () => {
             </button>
             <button
               type="button"
-              onClick={() => updateDoc(doc(db, 'conversations', selectedChat._id), { pinnedMessage: null }).catch(() => {})}
+              onClick={() => updateDoc(doc(db, 'conversations', selectedChat._id), { pinnedMessage: null }).catch(() => { })}
               className="p-1 rounded-full text-neo-text-dim hover:text-neo-text"
               title="Unpin message"
             >
@@ -2073,6 +1666,9 @@ const ChatBox = () => {
         )}
       </AnimatePresence>
 
+      {/* Split Command Workspace: Main Feed + Right Live Context Deck */}
+      <div className="flex-1 flex min-h-0 min-w-0 relative">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
       {/* Message Feed */}
       <div
         ref={feedRef}
@@ -2126,13 +1722,15 @@ const ChatBox = () => {
                     <motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className="w-full flex justify-center my-4 relative z-20 pointer-events-none"
+                      className="w-full flex items-center gap-3 my-4 relative z-20 pointer-events-none"
                     >
+                      <div className="flex-1 h-px bg-gradient-to-r from-transparent to-neo-border" />
                       <span
-                        className="px-4 py-1.5 rounded-full neo-glass text-[10px] md:text-[11px] font-bold text-neo-text uppercase tracking-[0.2em] border border-neo-border pointer-events-auto backdrop-blur-md shadow-lg"
+                        className="px-3.5 py-1 rounded-full bg-neo-surface/85 text-[10px] font-black text-neo-primary uppercase tracking-[0.22em] border border-neo-border pointer-events-auto backdrop-blur-md shadow-sm"
                       >
-                        {formatHeaderDate(m.createdAt)}
+                        ✦ {formatHeaderDate(m.createdAt)} ✦
                       </span>
+                      <div className="flex-1 h-px bg-gradient-to-l from-transparent to-neo-border" />
                     </motion.div>
                   )}
                   <MessageItem
@@ -2403,9 +2001,8 @@ const ChatBox = () => {
                     <button
                       type="button"
                       onClick={() => { setGhostMode((g) => !g); setShowToolsTray(false); textInputRef.current?.focus(); }}
-                      className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${
-                        ghostMode ? 'bg-neo-pink/15 border-neo-pink text-neo-pink' : 'bg-neo-bg/70 border-neo-border hover:border-neo-pink/50 text-neo-text'
-                      }`}
+                      className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${ghostMode ? 'bg-neo-pink/15 border-neo-pink text-neo-pink' : 'bg-neo-bg/70 border-neo-border hover:border-neo-pink/50 text-neo-text'
+                        }`}
                     >
                       <Ghost size={16} className="text-neo-pink" />
                       <span className="text-[10px] font-bold">Ghost 10s</span>
@@ -2425,11 +2022,11 @@ const ChatBox = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { fileInputRef.current?.click(); setShowToolsTray(false); }}
+                      onClick={() => { setShowToolsTray(false); handleStartGame('quiz'); }}
                       className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
                     >
-                      <Paperclip size={16} className="text-emerald-400" />
-                      <span className="text-[10px] font-bold text-neo-text">Photo</span>
+                      <Sparkles size={16} className="text-emerald-400" />
+                      <span className="text-[10px] font-bold text-neo-text">Emoji Quiz</span>
                     </button>
                   </div>
 
@@ -2454,11 +2051,10 @@ const ChatBox = () => {
                             setShowToolsTray(false);
                             textInputRef.current?.focus();
                           }}
-                          className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${
-                            selectedEffect === fx.id
-                              ? 'bg-neo-primary text-black border-neo-primary'
-                              : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
-                          }`}
+                          className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${selectedEffect === fx.id
+                            ? 'bg-neo-primary text-black border-neo-primary'
+                            : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
+                            }`}
                         >
                           {fx.label}
                         </button>
@@ -2513,9 +2109,10 @@ const ChatBox = () => {
             />
             <div className="relative neo-glass rounded-full flex items-center p-1.5 md:p-2 pl-3 md:pl-5 gap-1.5 md:gap-3 group-focus-within:border-neo-primary/50 transition-all">
               <div className="flex items-center gap-0.5 md:gap-1">
-                <button
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     if (showEmojiPicker && pickerMode === 'emojis') {
                       setShowEmojiPicker(false);
@@ -2524,14 +2121,15 @@ const ChatBox = () => {
                       setShowEmojiPicker(true);
                     }
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-neo-primary opacity-100' : 'opacity-65 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-amber-400 bg-amber-500/15 opacity-100' : 'text-amber-400/80 hover:text-amber-300 hover:bg-amber-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Emoji Picker"
                 >
                   <Smile className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     if (showEmojiPicker && pickerMode === 'stickers') {
                       setShowEmojiPicker(false);
@@ -2540,11 +2138,11 @@ const ChatBox = () => {
                       setShowEmojiPicker(true);
                     }
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-neo-primary opacity-100' : 'opacity-65 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-pink-400 bg-pink-500/15 opacity-100' : 'text-pink-400/80 hover:text-pink-300 hover:bg-pink-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Stickers"
                 >
                   <Sticker className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </button>
+                </motion.button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2552,45 +2150,49 @@ const ChatBox = () => {
                   className="hidden"
                   onChange={handleFileSelect}
                 />
-                <button
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Upload Photo"
                 >
                   <Paperclip className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => {
                     setShowEmojiPicker(false);
                     setShowToolsTray((prev) => !prev);
                   }}
-                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-neo-primary opacity-100' : 'opacity-70 hover:opacity-100'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-emerald-400 bg-emerald-500/15 opacity-100' : 'text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/10'} ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Games, Doodle, Polls, Ghost & FX"
                 >
                   <Plus className={`w-[18px] h-[18px] md:w-5 md:h-5 transition-transform ${showToolsTray ? 'rotate-45' : ''}`} />
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => setIsPollModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-violet-400/80 hover:text-violet-300 hover:bg-violet-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Create Poll"
                 >
                   <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
                   disabled={isBlocked}
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => setIsGameModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 opacity-65 hover:opacity-100 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
+                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-orange-400/80 hover:text-orange-300 hover:bg-orange-500/10 ${isBlocked ? 'opacity-20 cursor-not-allowed' : ''}`}
                   title="Play Mini-Game"
                 >
                   <Gamepad2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </button>
+                </motion.button>
               </div>
 
               <input
@@ -2606,27 +2208,171 @@ const ChatBox = () => {
               />
 
               {(newMessage.trim() || imagePreview) && !isBlocked ? (
-                <button
+                <motion.button
                   type="submit"
                   disabled={uploading}
-                  className="w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-neo-primary text-black cursor-pointer hover:opacity-90 disabled:opacity-50"
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.9 }}
+                  className="w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-opacity duration-200 bg-neo-primary text-black cursor-pointer hover:opacity-95 disabled:opacity-50 shadow-lg shadow-neo-primary/30"
                   title="Send"
                 >
                   <Send className="w-[18px] h-[18px]" />
-                </button>
+                </motion.button>
               ) : (
-                <button
+                <motion.button
                   type="button"
                   disabled={isBlocked || uploading}
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.9 }}
                   onClick={startRecording}
-                  className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-neo-text/5 text-neo-cyan hover:bg-neo-cyan/15 ${isBlocked ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
+                  className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/30 ${isBlocked ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
                   title="Record Voice Message"
                 >
                   <Mic className="w-[18px] h-[18px]" />
-                </button>
+                </motion.button>
               )}
             </div>
           </form>
+        )}
+      </div>
+        </div>
+
+        {/* Desktop Right Live Context Deck */}
+        {showContextDeck && (
+          <aside className="hidden xl:flex flex-none w-[268px] border-l border-neo-border bg-neo-surface/65 backdrop-blur-xl z-20 flex-col overflow-y-auto p-4 space-y-4 custom-scrollbar">
+            {/* Spotlight Header */}
+            <div className="p-3.5 rounded-3xl bg-neo-bg/70 border border-neo-border flex flex-col items-center text-center gap-2">
+              <img
+                src={
+                  selectedChat?.isGroup
+                    ? (selectedChat.groupAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${selectedChat.groupSeed || selectedChat._id}`)
+                    : (otherParticipant?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParticipant?.username || 'user'}`)
+                }
+                alt=""
+                className="w-16 h-16 rounded-full object-cover border-2 border-neo-primary/40"
+              />
+              <div className="min-w-0 w-full">
+                <p className="text-sm font-black text-neo-text truncate">
+                  {selectedChat?.isGroup ? selectedChat.groupName : (otherParticipant?.username || 'User')}
+                </p>
+                {!selectedChat?.isGroup && otherParticipant?.mood && (
+                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-neo-primary/15 text-neo-primary text-[10px] font-bold">
+                    {otherParticipant.mood}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
+                className="w-full py-1.5 rounded-xl bg-neo-surface border border-neo-border hover:border-neo-primary/50 text-[10px] font-bold uppercase tracking-wider text-neo-text-dim hover:text-neo-text"
+              >
+                {selectedChat?.isGroup ? 'Manage Group' : 'View Profile'}
+              </button>
+            </div>
+
+            {/* Quick Launchers */}
+            <div className="space-y-2">
+              <p className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim px-1">
+                Instant Launch
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleStartGame('quiz')}
+                  className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/50 text-left"
+                >
+                  <p className="text-[11px] font-bold text-neo-text">🧩 Emoji Quiz</p>
+                  <p className="text-[9px] text-neo-text-dim">Anime trivia</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStartGame('math')}
+                  className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/50 text-left"
+                >
+                  <p className="text-[11px] font-bold text-neo-text">⚡ Math Blitz</p>
+                  <p className="text-[9px] text-neo-text-dim">Speed duel</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDoodleModalOpen(true)}
+                  className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/50 text-left"
+                >
+                  <p className="text-[11px] font-bold text-neo-text">🎨 Doodle</p>
+                  <p className="text-[9px] text-neo-text-dim">Sketch ink</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPollModalOpen(true)}
+                  className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/50 text-left"
+                >
+                  <p className="text-[11px] font-bold text-neo-text">📊 Poll</p>
+                  <p className="text-[9px] text-neo-text-dim">Ask chat</p>
+                </button>
+              </div>
+            </div>
+
+            {/* Recent Shared Media */}
+            {(() => {
+              const photos = messages.filter((m) => m.imageUrl).slice(-6).reverse();
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                      Shared Media ({photos.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsSharedMediaOpen(true)}
+                      className="text-[10px] font-bold text-neo-primary hover:underline"
+                    >
+                      View All
+                    </button>
+                  </div>
+                  {photos.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {photos.map((p) => (
+                        <button
+                          key={p._id}
+                          type="button"
+                          onClick={() => scrollToMessageId(p._id)}
+                          className="aspect-square rounded-xl overflow-hidden border border-neo-border hover:border-neo-primary"
+                        >
+                          <img src={p.imageUrl} alt="" className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-neo-text-dim px-1">No photos yet.</p>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Starred Notes */}
+            {(() => {
+              const stars = messages.filter((m) => m.starredBy?.includes(user?._id)).slice(-3).reverse();
+              if (stars.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-amber-400 px-1 flex items-center gap-1">
+                    <Star size={11} className="fill-amber-400" /> Starred ({stars.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {stars.map((s) => (
+                      <button
+                        key={s._id}
+                        type="button"
+                        onClick={() => scrollToMessageId(s._id)}
+                        className="w-full p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-amber-400/50 text-left text-[11px] text-neo-text truncate block"
+                      >
+                        {s.text || 'Attachment'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </aside>
         )}
       </div>
 

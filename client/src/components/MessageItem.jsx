@@ -17,10 +17,99 @@ import {
   BarChart2,
   Star,
   Ghost,
-  Gamepad2,
   Sparkles,
-  RotateCcw
+  RotateCcw,
+  Disc3,
+  ListChecks,
+  Plus,
+  BellOff
 } from 'lucide-react';
+
+const WHEEL_COLORS = ['#00e5ff', '#a855f7', '#ff4d8d', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#eab308'];
+
+const GAME_CARD_THEMES = {
+  quiz: {
+    label: 'Emoji Quiz',
+    icon: '🧩',
+    bg: '#23163b',
+    border: '#fbbf24',
+    glow: '0 10px 24px -8px rgba(251, 191, 36, 0.25)',
+    pill: 'bg-amber-400 text-slate-950',
+    titleCls: 'text-amber-300'
+  },
+  math: {
+    label: 'Math Blitz',
+    icon: '⚡',
+    bg: '#0c1f3d',
+    border: '#22d3ee',
+    glow: '0 10px 24px -8px rgba(34, 211, 238, 0.25)',
+    pill: 'bg-cyan-400 text-slate-950',
+    titleCls: 'text-cyan-300'
+  },
+  wyr: {
+    label: 'Would You Rather',
+    icon: '⚖️',
+    bg: '#23113f',
+    border: '#c084fc',
+    glow: '0 10px 24px -8px rgba(168, 85, 247, 0.25)',
+    pill: 'bg-violet-500 text-white',
+    titleCls: 'text-violet-300'
+  },
+  guess: {
+    label: 'Number Hunt (1-50)',
+    icon: '🔢',
+    bg: '#0b2923',
+    border: '#34d399',
+    glow: '0 10px 24px -8px rgba(16, 185, 129, 0.25)',
+    pill: 'bg-emerald-400 text-slate-950',
+    titleCls: 'text-emerald-300'
+  },
+  ttt: {
+    label: 'Tic-Tac-Toe',
+    icon: '⚔️',
+    bg: '#101d3b',
+    border: '#38bdf8',
+    glow: '0 10px 24px -8px rgba(56, 189, 248, 0.25)',
+    pill: 'bg-sky-400 text-slate-950',
+    titleCls: 'text-sky-300'
+  },
+  rps: {
+    label: 'Rock Paper Scissors',
+    icon: '✊',
+    bg: '#331120',
+    border: '#fb7185',
+    glow: '0 10px 24px -8px rgba(244, 63, 94, 0.25)',
+    pill: 'bg-rose-500 text-white',
+    titleCls: 'text-rose-300'
+  },
+  memory: {
+    label: 'Cosmic Memory Flip',
+    icon: '🃏',
+    bg: '#2c103d',
+    border: '#e879f9',
+    glow: '0 10px 24px -8px rgba(217, 70, 239, 0.25)',
+    pill: 'bg-fuchsia-500 text-white',
+    titleCls: 'text-fuchsia-300'
+  },
+  hangman: {
+    label: 'Word Guess Duel',
+    icon: '🔤',
+    bg: '#142614',
+    border: '#a3e635',
+    glow: '0 10px 24px -8px rgba(132, 204, 22, 0.25)',
+    pill: 'bg-lime-400 text-slate-950',
+    titleCls: 'text-lime-300'
+  },
+  tod: {
+    label: 'Truth or Dare',
+    icon: '🔥',
+    bg: '#331128',
+    border: '#f472b6',
+    glow: '0 10px 24px -8px rgba(236, 72, 153, 0.25)',
+    pill: 'bg-pink-500 text-white',
+    titleCls: 'text-pink-300'
+  }
+};
 
 const QUICK_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢'];
 
@@ -57,11 +146,10 @@ const SpoilerSpan = ({ children }) => {
         setRevealed((r) => !r);
       }}
       title={revealed ? 'Click to hide spoiler' : 'Spoiler — click to reveal'}
-      className={`inline px-1.5 py-0.5 rounded-md transition-all cursor-pointer select-text ${
-        revealed
-          ? 'bg-black/20 text-inherit'
-          : 'bg-neo-text/20 text-transparent blur-[4px] hover:bg-neo-text/30 select-none'
-      }`}
+      className={`inline px-1.5 py-0.5 rounded-md transition-all cursor-pointer select-text ${revealed
+        ? 'bg-black/20 text-inherit'
+        : 'bg-neo-text/20 text-transparent blur-[4px] hover:bg-neo-text/30 select-none'
+        }`}
     >
       {children}
     </button>
@@ -149,6 +237,8 @@ const MessageItem = ({
   onReact,
   onVotePoll,
   onGameMove,
+  onSpinWheel,
+  onChecklistAction,
   onGhostExpire,
   onTriggerEffect,
   onDelete,
@@ -159,6 +249,8 @@ const MessageItem = ({
   const [copied, setCopied] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
+  const [newCheckText, setNewCheckText] = useState('');
+  const [guessInput, setGuessInput] = useState('');
   const bubbleRef = useRef(null);
   const touchStartRef = useRef(null);
 
@@ -303,11 +395,23 @@ const MessageItem = ({
     : '';
 
   const senderNameColor = user?.nameColor || 'var(--color-neo-secondary)';
-  const isStickerOnly = Boolean(message.stickerUrl && !message.text && !message.imageUrl && !message.audioUrl && !message.poll && !message.game);
+  const isStickerOnly = Boolean(
+    message.stickerUrl &&
+    !message.text &&
+    !message.imageUrl &&
+    !message.audioUrl &&
+    !message.poll &&
+    !message.game &&
+    !message.wheel &&
+    !message.checklist
+  );
 
   const reactionEntries = Object.entries(message.reactions || {}).filter(
     ([, users]) => Array.isArray(users) && users.length > 0
   );
+
+  const isGameCard = Boolean(message.game);
+  const gameTheme = isGameCard ? (GAME_CARD_THEMES[message.game.type] || GAME_CARD_THEMES.rps) : null;
 
   // Poll vote tally
   const totalPollVotes = message.poll
@@ -345,52 +449,59 @@ const MessageItem = ({
           )}
 
           <div className={`flex flex-col flex-1 min-w-0 ${isOwn ? 'items-end' : 'items-start'}`}>
-          <div
-            ref={bubbleRef}
-            onClick={(e) => {
-              if (e.target.closest('button, a, audio, [data-lightbox-img]')) return;
-              setShowActions((prev) => !prev);
-            }}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            className={`relative w-full transition-all duration-200 select-text ${
-              isStickerOnly
-                ? `px-1.5 py-1 ${isHighlightedMatch ? 'ring-2 ring-amber-400 rounded-2xl' : ''}`
-                : `px-4 md:px-5 py-3 shadow-sm border ${
-                    isHighlightedMatch
-                      ? 'ring-2 ring-amber-400 border-amber-400'
-                      : showActions
-                      ? 'border-neo-primary/60'
-                      : isOwn
-                      ? 'border-transparent'
-                      : 'border-neo-border'
-                  }`
-            }`}
-            style={{
-              transform: swipeX ? `translateX(${swipeX}px)` : undefined,
-              transition: swipeX ? 'none' : 'transform 0.2s ease',
-              ...(isStickerOnly
-                ? { color: 'var(--color-neo-text)' }
-                : {
-                    background: isOwn ? 'var(--color-neo-msg-own)' : 'var(--color-neo-msg-other)',
-                    color: 'var(--color-neo-text)',
-                    borderRadius: `${user?.messageCorners ?? 16}px`,
-                    borderBottomRightRadius: isOwn ? '4px' : `${user?.messageCorners ?? 16}px`,
-                    borderBottomLeftRadius: !isOwn ? '4px' : `${user?.messageCorners ?? 16}px`
-                  })
-            }}
-          >
+            <div
+              ref={bubbleRef}
+              onClick={(e) => {
+                if (e.target.closest('button, a, audio, [data-lightbox-img]')) return;
+                setShowActions((prev) => !prev);
+              }}
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              className={`relative w-full transition-all duration-200 select-text ${
+                isStickerOnly
+                  ? `px-1.5 py-1 ${isHighlightedMatch ? 'ring-2 ring-amber-400 rounded-2xl' : ''}`
+                  : `px-4 md:px-5 py-3 shadow-lg border ${
+                      isHighlightedMatch
+                        ? 'ring-2 ring-amber-400 border-amber-400'
+                        : showActions
+                        ? 'border-neo-primary/60'
+                        : isOwn
+                        ? 'border-white/10'
+                        : 'border-neo-border'
+                    }`
+              }`}
+              style={{
+                transform: swipeX ? `translateX(${swipeX}px)` : undefined,
+                transition: swipeX ? 'none' : 'transform 0.2s ease',
+                ...(isStickerOnly
+                  ? { color: 'var(--color-neo-text)' }
+                  : isGameCard && gameTheme
+                  ? {
+                      background: gameTheme.bg,
+                      color: '#f8fafc',
+                      borderRadius: `${user?.messageCorners ?? 20}px`,
+                      border: `1.5px solid ${isHighlightedMatch ? '#fbbf24' : gameTheme.border}`,
+                      boxShadow: gameTheme.glow
+                    }
+                  : {
+                      background: isOwn ? 'var(--color-neo-msg-own)' : 'var(--color-neo-msg-other)',
+                      color: 'var(--color-neo-text)',
+                      borderRadius: `${user?.messageCorners ?? 18}px`,
+                      ...(isOwn
+                        ? { borderRight: '3px solid var(--color-neo-primary)' }
+                        : { borderLeft: '3px solid var(--color-neo-secondary)' })
+                    })
+              }}
+            >
             {/* Floating Action + Reaction Bar (Tap on mobile + Hover/Tap on desktop) */}
             {message.status !== 'sending' && (
               <div
-                className={`absolute top-full mt-1.5 ${
-                  isOwn ? 'right-0' : 'left-0'
-                } flex flex-col gap-1.5 transition-all z-30 ${
-                  showActions
+                className={`absolute top-full mt-1.5 ${isOwn ? 'right-0' : 'left-0'
+                  } flex flex-col gap-1.5 transition-all z-30 ${showActions
                     ? 'opacity-100 pointer-events-auto scale-100'
                     : 'opacity-0 pointer-events-none scale-95 md:group-hover:opacity-100 md:group-hover:pointer-events-auto md:group-hover:scale-100 md:focus-within:opacity-100 md:focus-within:pointer-events-auto'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-neo-surface/95 backdrop-blur-md border border-neo-border shadow-xl">
                   {onReact && QUICK_REACTIONS.map((emoji) => {
@@ -404,9 +515,8 @@ const MessageItem = ({
                           onReact(message, emoji);
                           setShowActions(false);
                         }}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center text-sm hover:scale-125 transition-transform ${
-                          reacted ? 'bg-neo-primary/25 ring-1 ring-neo-primary/60' : 'hover:bg-neo-text/10'
-                        }`}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-sm hover:scale-125 transition-transform ${reacted ? 'bg-neo-primary/25 ring-1 ring-neo-primary/60' : 'hover:bg-neo-text/10'
+                          }`}
                       >
                         {emoji}
                       </button>
@@ -469,11 +579,10 @@ const MessageItem = ({
                         setShowActions(false);
                       }}
                       title={message.starredBy?.includes(user?._id) ? 'Unstar' : 'Star'}
-                      className={`p-1.5 rounded-full hover:bg-neo-text/10 transition-colors ${
-                        message.starredBy?.includes(user?._id)
-                          ? 'text-amber-400'
-                          : 'text-neo-text-dim hover:text-amber-400'
-                      }`}
+                      className={`p-1.5 rounded-full hover:bg-neo-text/10 transition-colors ${message.starredBy?.includes(user?._id)
+                        ? 'text-amber-400'
+                        : 'text-neo-text-dim hover:text-amber-400'
+                        }`}
                     >
                       <Star size={13} className={message.starredBy?.includes(user?._id) ? 'fill-amber-400' : ''} />
                     </button>
@@ -564,69 +673,73 @@ const MessageItem = ({
             )}
 
             {/* Interactive Mini-Game Card */}
-            {message.game && (
+            {message.game && gameTheme && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[290px] sm:min-w-[260px] space-y-3 py-0.5"
+                className="w-full max-w-[300px] sm:min-w-[270px] space-y-3 py-0.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Gamepad2 size={15} className="text-neo-primary" />
-                    <span className="text-xs font-black uppercase tracking-wider">
-                      {message.game.type === 'ttt'
-                        ? 'Tic-Tac-Toe'
-                        : message.game.type === 'c4'
-                        ? 'Connect 4 Arena'
-                        : message.game.type === 'memory'
-                        ? 'Cosmic Memory Flip'
-                        : message.game.type === 'hangman'
-                        ? 'Word Guess Duel'
-                        : message.game.type === 'tod'
-                        ? 'Truth or Dare'
-                        : 'Rock Paper Scissors'}
+                  <div className="flex items-center gap-2">
+                    <motion.span
+                      animate={{ rotate: [0, -10, 10, 0], y: [0, -2, 0] }}
+                      transition={{ repeat: Infinity, duration: 2.8, ease: 'easeInOut' }}
+                      className="w-7 h-7 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-sm shadow-inner"
+                    >
+                      {gameTheme.icon}
+                    </motion.span>
+                    <span className={`text-xs font-black uppercase tracking-wider ${gameTheme.titleCls}`}>
+                      {gameTheme.label}
                     </span>
                   </div>
-                  {(message.game.winner || message.game.isDraw) && (
-                    <button
+                  {(message.game.winner || message.game.isDraw || message.game.type === 'wyr') && (
+                    <motion.button
                       type="button"
+                      whileHover={{ scale: 1.07 }}
+                      whileTap={{ scale: 0.92, rotate: -10 }}
                       onClick={() => onGameMove?.(message, { rematch: true })}
-                      className="px-2 py-0.5 rounded-full bg-neo-primary/20 text-neo-primary text-[10px] font-bold flex items-center gap-1 hover:bg-neo-primary/30"
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-md ${gameTheme.pill}`}
                     >
-                      <RotateCcw size={10} /> Rematch
-                    </button>
+                      <RotateCcw size={10} /> {message.game.type === 'wyr' || message.game.type === 'quiz' || message.game.type === 'math' ? 'Next' : 'Rematch'}
+                    </motion.button>
                   )}
                 </div>
 
                 {message.game.type === 'ttt' && (
                   <>
-                    <div className="grid grid-cols-3 gap-1.5 bg-black/20 p-2 rounded-2xl border border-white/10">
+                    <div className="grid grid-cols-3 gap-2 bg-black/30 p-2.5 rounded-2xl border border-white/15 shadow-inner">
                       {(message.game.board || Array(9).fill('')).map((cell, idx) => {
                         const isWinCell = message.game.winLine?.includes(idx);
                         return (
-                          <button
+                          <motion.button
                             key={idx}
                             type="button"
+                            whileHover={!cell && !message.game.winner && !message.game.isDraw ? { scale: 1.06 } : undefined}
+                            whileTap={!cell && !message.game.winner && !message.game.isDraw ? { scale: 0.9 } : undefined}
                             disabled={Boolean(cell || message.game.winner || message.game.isDraw)}
                             onClick={() => onGameMove?.(message, { index: idx })}
-                            className={`h-14 rounded-xl font-black text-xl flex items-center justify-center border transition-all ${
+                            className={`h-14 rounded-xl font-black text-2xl flex items-center justify-center border transition-all ${
                               isWinCell
-                                ? 'bg-neo-primary/30 border-neo-primary'
-                                : 'bg-neo-surface/70 border-neo-border hover:border-neo-primary/50'
-                            } ${cell === 'X' ? 'text-neo-cyan' : 'text-neo-pink'}`}
+                                ? 'bg-emerald-500/35 border-emerald-400 shadow-lg shadow-emerald-500/25'
+                                : 'bg-white/[0.06] border-white/15 hover:border-sky-400/60 hover:bg-sky-500/10'
+                            } ${cell === 'X' ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.6)]' : 'text-pink-400 drop-shadow-[0_0_8px_rgba(244,114,182,0.6)]'}`}
                           >
-                            {cell}
-                          </button>
+                            {cell && (
+                              <motion.span initial={{ scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 450, damping: 18 }}>
+                                {cell}
+                              </motion.span>
+                            )}
+                          </motion.button>
                         );
                       })}
                     </div>
-                    <p className="text-[11px] font-bold text-center opacity-85">
+                    <p className="text-[11px] font-bold text-center text-sky-200">
                       {message.game.winner
                         ? `🏆 ${message.game.winnerSymbol} Wins!`
                         : message.game.isDraw
-                        ? '🤝 Draw Game!'
-                        : message.game.turnUid && message.game.turnUid !== user?._id
-                        ? `Waiting for opponent (${message.game.turnSymbol || 'O'})...`
-                        : `Your turn (${message.game.turnSymbol || 'X'})`}
+                          ? '🤝 Draw Game!'
+                          : message.game.turnUid && message.game.turnUid !== user?._id
+                            ? `Waiting for opponent (${message.game.turnSymbol || 'O'})...`
+                            : `Your turn (${message.game.turnSymbol || 'X'})`}
                     </p>
                   </>
                 )}
@@ -656,99 +769,297 @@ const MessageItem = ({
                       {revealed ? (
                         <div className="grid grid-cols-2 gap-2">
                           {entries.map(([uid, mv]) => (
-                            <div
+                            <motion.div
                               key={uid}
-                              className={`p-2.5 rounded-xl border text-center ${
+                              initial={{ scale: 0.85, rotateY: 90 }}
+                              animate={{ scale: 1, rotateY: 0 }}
+                              transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+                              className={`p-3 rounded-2xl border text-center ${
                                 message.game.winner === uid
-                                  ? 'border-neo-primary bg-neo-primary/15'
-                                  : 'border-neo-border bg-black/20'
+                                  ? 'border-amber-400 bg-amber-500/25 shadow-lg shadow-amber-500/20'
+                                  : 'border-white/15 bg-black/25'
                               }`}
                             >
-                              <p className="text-2xl">{moveEmoji[mv]}</p>
-                              <p className="text-[10px] font-bold truncate mt-1">
+                              <p className="text-3xl">{moveEmoji[mv]}</p>
+                              <p className="text-[10px] font-bold truncate mt-1.5 text-white">
                                 {uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Opponent')}
                               </p>
-                            </div>
+                            </motion.div>
                           ))}
                         </div>
                       ) : (
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-3 gap-2">
                           {[
-                            { id: 'rock', emoji: '🪨', label: 'Rock' },
-                            { id: 'paper', emoji: '📄', label: 'Paper' },
-                            { id: 'scissors', emoji: '✂️', label: 'Scissors' }
+                            { id: 'rock', emoji: '🪨', label: 'Rock', cls: 'bg-amber-500/20 border-amber-400/45 hover:border-amber-400' },
+                            { id: 'paper', emoji: '📄', label: 'Paper', cls: 'bg-sky-500/20 border-sky-400/45 hover:border-sky-400' },
+                            { id: 'scissors', emoji: '✂️', label: 'Scissors', cls: 'bg-pink-500/20 border-pink-400/45 hover:border-pink-400' }
                           ].map((opt) => (
-                            <button
+                            <motion.button
                               key={opt.id}
                               type="button"
+                              whileHover={!myMove ? { y: -3, scale: 1.05 } : undefined}
+                              whileTap={!myMove ? { scale: 0.92 } : undefined}
                               disabled={Boolean(myMove)}
                               onClick={() => onGameMove?.(message, { rpsMove: opt.id })}
-                              className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition-all ${
+                              className={`py-3 px-1.5 rounded-2xl border flex flex-col items-center gap-1 transition-all ${
                                 myMove === opt.id
-                                  ? 'border-neo-primary bg-neo-primary/20'
-                                  : 'border-neo-border bg-black/20 hover:border-neo-primary/50 disabled:opacity-40'
+                                  ? 'border-white bg-rose-500/35 ring-2 ring-rose-400/50 scale-105'
+                                  : `${opt.cls} disabled:opacity-45`
                               }`}
                             >
-                              <span className="text-xl">{opt.emoji}</span>
-                              <span className="text-[10px] font-bold">{opt.label}</span>
-                            </button>
+                              <span className="text-2xl">{opt.emoji}</span>
+                              <span className="text-[10px] font-black uppercase tracking-wide">{opt.label}</span>
+                            </motion.button>
                           ))}
                         </div>
                       )}
-                      <p className="text-[11px] font-bold text-center opacity-85">{statusText}</p>
+                      <p className="text-[11px] font-bold text-center text-rose-200">{statusText}</p>
                     </>
                   );
                 })()}
 
-                {message.game.type === 'c4' && (() => {
-                  const board = message.game.board || Array(42).fill('');
-                  const winSet = new Set(message.game.winCells || []);
+                {message.game.type === 'quiz' && (() => {
+                  const wrongSet = new Set(message.game.wrongBy || []);
+                  const scoreEntries = Object.entries(message.game.scores || {});
+                  const clueTokens = Array.from(message.game.clues || '').filter((c) => c.trim());
                   return (
-                    <>
-                      <div className="bg-black/25 p-2 rounded-2xl border border-white/10 space-y-1">
-                        <div className="grid grid-cols-7 gap-1">
-                          {[0, 1, 2, 3, 4, 5, 6].map((col) => {
-                            const colFull = Boolean(board[col]);
-                            return (
-                              <button
-                                key={`drop-${col}`}
-                                type="button"
-                                disabled={colFull || Boolean(message.game.winner || message.game.isDraw)}
-                                onClick={() => onGameMove?.(message, { col })}
-                                className="py-1 rounded-lg bg-neo-primary/15 hover:bg-neo-primary hover:text-black text-[10px] font-black text-neo-primary disabled:opacity-25 transition-colors"
-                              >
-                                ↓
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="grid grid-cols-7 gap-1">
-                          {board.map((cell, idx) => (
-                            <div
-                              key={idx}
-                              className={`aspect-square rounded-full border flex items-center justify-center transition-all ${
-                                winSet.has(idx)
-                                  ? 'ring-2 ring-white border-white scale-105'
-                                  : 'border-white/10'
-                              } ${
-                                cell === 'R'
-                                  ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.65)]'
-                                  : cell === 'Y'
-                                  ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]'
-                                  : 'bg-black/40'
-                              }`}
-                            />
-                          ))}
+                    <div className="space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-black/30 border border-amber-400/35 text-center shadow-inner">
+                        <p className="text-[9px] font-black uppercase tracking-[0.22em] text-amber-300 mb-2">
+                          Guess From Emojis
+                        </p>
+                        <div className="flex items-center justify-center gap-3">
+                          {clueTokens.length > 0 ? clueTokens.map((tok, idx) => (
+                            <motion.span
+                              key={`${tok}-${idx}`}
+                              animate={{ y: [0, -5, 0], rotate: [0, idx % 2 === 0 ? -6 : 6, 0] }}
+                              transition={{ repeat: Infinity, duration: 2.2, delay: idx * 0.25, ease: 'easeInOut' }}
+                              className="text-3xl inline-block drop-shadow-lg"
+                            >
+                              {tok}
+                            </motion.span>
+                          )) : (
+                            <span className="text-3xl tracking-widest">{message.game.clues}</span>
+                          )}
                         </div>
                       </div>
-                      <p className="text-[11px] font-bold text-center opacity-85">
-                        {message.game.winner
-                          ? `🏆 ${message.game.winnerSymbol === 'R' ? '🔴 Red' : '🟡 Gold'} Wins!`
-                          : message.game.isDraw
-                          ? '🤝 Board Full — Draw!'
-                          : `Turn: ${message.game.turnSymbol === 'Y' ? '🟡 Gold' : '🔴 Red'}`}
-                      </p>
-                    </>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(message.game.options || []).map((opt) => {
+                          const isWinnerOpt = message.game.winner && opt === message.game.answer;
+                          const iMissed = wrongSet.has(`${user?._id}:${opt}`);
+                          return (
+                            <motion.button
+                              key={opt}
+                              type="button"
+                              whileHover={!message.game.winner && !iMissed ? { scale: 1.04, y: -1 } : undefined}
+                              whileTap={!message.game.winner && !iMissed ? { scale: 0.94 } : undefined}
+                              disabled={Boolean(message.game.winner) || iMissed}
+                              onClick={() => onGameMove?.(message, { option: opt })}
+                              className={`py-2.5 px-2.5 rounded-xl text-xs font-black border transition-all truncate ${
+                                isWinnerOpt
+                                  ? 'bg-emerald-500/35 border-emerald-400 text-emerald-200 shadow-lg shadow-emerald-500/25'
+                                  : iMissed
+                                    ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 opacity-55 line-through'
+                                    : 'bg-white/[0.08] border-amber-300/30 hover:border-amber-400 hover:bg-amber-500/25 text-white'
+                              }`}
+                            >
+                              {opt}
+                            </motion.button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold px-1">
+                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-amber-200">
+                          {scoreEntries.map(([uid, sc]) => `${uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Player')}: ${sc}`).join(' · ')}
+                        </span>
+                        {message.game.winner && (
+                          <motion.span initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="text-emerald-300 font-black">
+                            🏆 {message.game.winner === user?._id ? 'You got it!' : `${message.game.winnerName} got it!`}
+                          </motion.span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {message.game.type === 'math' && (() => {
+                  const scoreEntries = Object.entries(message.game.scores || {});
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-black/30 border border-cyan-400/35 text-center shadow-inner">
+                        <p className="text-[9px] font-black uppercase tracking-[0.22em] text-cyan-300 mb-1.5">
+                          First Right Answer Scores!
+                        </p>
+                        <motion.p
+                          key={message.game.question}
+                          initial={{ scale: 0.88, opacity: 0.6 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+                          className="text-2xl font-mono font-black text-white drop-shadow-[0_0_12px_rgba(34,211,238,0.65)]"
+                        >
+                          {message.game.question}
+                        </motion.p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(message.game.options || []).map((opt) => {
+                          const isAns = message.game.winner && Number(opt) === Number(message.game.answer);
+                          return (
+                            <motion.button
+                              key={opt}
+                              type="button"
+                              whileHover={!message.game.winner ? { scale: 1.04, y: -1 } : undefined}
+                              whileTap={!message.game.winner ? { scale: 0.94 } : undefined}
+                              disabled={Boolean(message.game.winner)}
+                              onClick={() => onGameMove?.(message, { mathOption: opt })}
+                              className={`py-2.5 px-3 rounded-xl text-sm font-mono font-black border transition-all ${
+                                isAns
+                                  ? 'bg-emerald-500/35 border-emerald-400 text-emerald-200 shadow-lg shadow-emerald-500/25'
+                                  : 'bg-white/[0.08] border-cyan-300/30 hover:border-cyan-400 hover:bg-cyan-500/25 text-white'
+                              }`}
+                            >
+                              {opt}
+                            </motion.button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold px-1">
+                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-cyan-200">
+                          {scoreEntries.map(([uid, sc]) => `${uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Player')}: ${sc}`).join(' · ')}
+                        </span>
+                        {message.game.winner && (
+                          <motion.span initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="text-amber-300 font-black">
+                            ⚡ {message.game.winner === user?._id ? 'You scored!' : `${message.game.winnerName} scored!`}
+                          </motion.span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {message.game.type === 'wyr' && (() => {
+                  const vA = message.game.votesA || [];
+                  const vB = message.game.votesB || [];
+                  const total = vA.length + vB.length;
+                  const pctA = total > 0 ? Math.round((vA.length / total) * 100) : 0;
+                  const pctB = total > 0 ? 100 - pctA : 0;
+                  const pickedA = vA.includes(user?._id);
+                  const pickedB = vB.includes(user?._id);
+                  return (
+                    <div className="space-y-2">
+                      {[
+                        {
+                          key: 'a',
+                          text: message.game.a,
+                          count: vA.length,
+                          pct: pctA,
+                          active: pickedA,
+                          barCls: 'bg-cyan-500/40',
+                          activeCls: 'border-cyan-400 bg-cyan-500/15 shadow-md shadow-cyan-500/20'
+                        },
+                        {
+                          key: 'b',
+                          text: message.game.b,
+                          count: vB.length,
+                          pct: pctB,
+                          active: pickedB,
+                          barCls: 'bg-pink-500/40',
+                          activeCls: 'border-pink-400 bg-pink-500/15 shadow-md shadow-pink-500/20'
+                        }
+                      ].map((choice) => (
+                        <motion.button
+                          key={choice.key}
+                          type="button"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => onGameMove?.(message, { wyrChoice: choice.key })}
+                          className={`w-full relative overflow-hidden p-3 rounded-2xl border text-left transition-all ${
+                            choice.active
+                              ? choice.activeCls
+                              : 'border-white/15 bg-black/25 hover:border-violet-400/60'
+                          }`}
+                        >
+                          <div
+                            className={`absolute inset-y-0 left-0 transition-all duration-500 ${choice.barCls}`}
+                            style={{ width: `${choice.pct}%` }}
+                          />
+                          <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold leading-snug text-white">{choice.text}</span>
+                            {total > 0 && (
+                              <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-full bg-black/30 text-white flex-shrink-0">
+                                {choice.pct}% ({choice.count})
+                              </span>
+                            )}
+                          </div>
+                        </motion.button>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {message.game.type === 'guess' && (() => {
+                  const history = message.game.history || [];
+                  const minVal = message.game.min || 1;
+                  const maxVal = message.game.max || 50;
+                  const midVal = Math.floor((minVal + maxVal) / 2);
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="p-3 rounded-2xl bg-black/30 border border-emerald-400/35 text-center space-y-1">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
+                          Range: {minVal} – {maxVal}
+                        </p>
+                        {message.game.winner ? (
+                          <motion.p initial={{ scale: 0.85 }} animate={{ scale: 1 }} className="text-sm font-black text-amber-300">
+                            🎯 {message.game.secret} cracked by {message.game.winner === user?._id ? 'You' : message.game.winnerName}!
+                          </motion.p>
+                        ) : history.length > 0 ? (
+                          <p className="text-xs font-bold text-white">
+                            Last: <span className="text-emerald-300 font-black">{history[history.length - 1].num}</span> · {history[history.length - 1].hint}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-emerald-100/80">Guess the secret number (1–50)!</p>
+                        )}
+                      </div>
+
+                      {!message.game.winner && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const n = parseInt(guessInput, 10);
+                            if (n >= 1 && n <= 50) {
+                              onGameMove?.(message, { guessNum: n });
+                              setGuessInput('');
+                            }
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={guessInput}
+                            onChange={(e) => setGuessInput(e.target.value)}
+                            placeholder={`${minVal}-${maxVal}`}
+                            className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-black/35 border border-emerald-400/30 text-xs text-white placeholder:text-white/40 outline-none focus:border-emerald-400"
+                          />
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            onClick={() => onGameMove?.(message, { guessNum: midVal })}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold hover:bg-emerald-500/30"
+                            title="Guess midpoint"
+                          >
+                            Mid ({midVal})
+                          </motion.button>
+                          <motion.button
+                            type="submit"
+                            whileTap={{ scale: 0.92 }}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-400 text-slate-950 text-xs font-black uppercase shadow"
+                          >
+                            Go
+                          </motion.button>
+                        </form>
+                      )}
+                    </div>
                   );
                 })()}
 
@@ -761,42 +1072,45 @@ const MessageItem = ({
 
                   return (
                     <>
-                      <div className="grid grid-cols-4 gap-1.5 bg-black/20 p-2 rounded-2xl border border-white/10">
+                      <div className="grid grid-cols-4 gap-1.5 bg-black/30 p-2 rounded-2xl border border-fuchsia-400/25">
                         {cards.map((emoji, idx) => {
                           const isOpen = matched.has(idx) || flipped.has(idx);
                           return (
-                            <button
+                            <motion.button
                               key={idx}
                               type="button"
+                              whileHover={!isOpen ? { scale: 1.07 } : undefined}
+                              whileTap={!isOpen ? { scale: 0.9 } : undefined}
+                              animate={isOpen ? { scale: [0.85, 1.08, 1] } : undefined}
                               disabled={isOpen || Boolean(message.game.winner || message.game.isDraw)}
                               onClick={() => onGameMove?.(message, { cardIndex: idx })}
                               className={`h-11 rounded-xl text-lg flex items-center justify-center border transition-all ${
                                 matched.has(idx)
-                                  ? 'bg-neo-primary/20 border-neo-primary/60'
+                                  ? 'bg-emerald-500/30 border-emerald-400 shadow-sm shadow-emerald-500/20'
                                   : isOpen
-                                  ? 'bg-neo-surface border-neo-cyan'
-                                  : 'bg-neo-surface/80 border-neo-border hover:border-neo-primary/50 text-neo-primary font-black text-xs'
+                                    ? 'bg-cyan-500/30 border-cyan-400'
+                                    : 'bg-white/[0.08] border-fuchsia-300/30 hover:border-fuchsia-400 text-fuchsia-300 font-black text-xs'
                               }`}
                             >
-                              {isOpen ? emoji : '?'}
-                            </button>
+                              {isOpen ? emoji : '✦'}
+                            </motion.button>
                           );
                         })}
                       </div>
-                      <div className="flex items-center justify-between text-[10px] font-bold px-1 opacity-85">
+                      <div className="flex items-center justify-between text-[10px] font-bold px-1 text-fuchsia-200">
                         <span>
                           {scoreEntries.length > 0
                             ? scoreEntries
-                                .map(([uid, sc]) => `${uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Player')}: ${sc}`)
-                                .join(' · ')
+                              .map(([uid, sc]) => `${uid === user?._id ? 'You' : (message.game.names?.[uid] || 'Player')}: ${sc}`)
+                              .join(' · ')
                             : 'Tap 2 cards to match pairs!'}
                         </span>
                         {message.game.winner && (
-                          <span className="text-neo-primary">
+                          <span className="text-amber-300 font-black">
                             🏆 {message.game.winner === user?._id ? 'You Won!' : `${message.game.winnerName || 'Winner'} Won!`}
                           </span>
                         )}
-                        {message.game.isDraw && <span className="text-amber-400">🤝 Tie!</span>}
+                        {message.game.isDraw && <span className="text-amber-300">🤝 Tie!</span>}
                       </div>
                     </>
                   );
@@ -813,12 +1127,12 @@ const MessageItem = ({
 
                   return (
                     <>
-                      <div className="p-3 rounded-2xl bg-black/25 border border-white/10 text-center space-y-2">
-                        <div className="flex items-center justify-between text-[10px] font-bold opacity-80">
+                      <div className="p-3 rounded-2xl bg-black/30 border border-lime-400/35 text-center space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-bold text-lime-200/90">
                           <span>Lives: {'❤️'.repeat(Math.max(0, maxWrong - wrongCount))}{'🖤'.repeat(Math.min(maxWrong, wrongCount))}</span>
                           <span>{word.length} letters</span>
                         </div>
-                        <p className="text-lg font-mono font-black tracking-[0.25em] text-neo-primary">
+                        <p className="text-lg font-mono font-black tracking-[0.25em] text-lime-300 drop-shadow-[0_0_8px_rgba(163,230,53,0.4)]">
                           {word
                             .split('')
                             .map((ch) => (guessed.has(ch) || lost ? ch : '_'))
@@ -832,36 +1146,38 @@ const MessageItem = ({
                             const used = guessed.has(letter);
                             const hit = used && word.includes(letter);
                             return (
-                              <button
+                              <motion.button
                                 key={letter}
                                 type="button"
+                                whileTap={!used ? { scale: 0.84 } : undefined}
                                 disabled={used}
                                 onClick={() => onGameMove?.(message, { letter })}
                                 className={`w-6 h-6 rounded-md text-[10px] font-black border transition-all ${
                                   hit
-                                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                                    ? 'bg-emerald-500/35 border-emerald-400 text-emerald-200'
                                     : used
-                                    ? 'bg-black/20 border-transparent text-neo-text-dim opacity-30'
-                                    : 'bg-neo-surface/80 border-neo-border hover:border-neo-primary text-neo-text'
+                                      ? 'bg-black/30 border-transparent text-white/30'
+                                      : 'bg-white/[0.08] border-lime-300/25 hover:border-lime-400 hover:bg-lime-500/20 text-white'
                                 }`}
                               >
                                 {letter}
-                              </button>
+                              </motion.button>
                             );
                           })}
                         </div>
                       ) : (
                         <div className="flex items-center justify-between px-1">
-                          <p className="text-[11px] font-bold">
+                          <p className="text-[11px] font-black text-lime-200">
                             {solved ? '🎉 Word Cracked!' : `💀 Answer: ${word}`}
                           </p>
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.92 }}
                             onClick={() => onGameMove?.(message, { rematch: true })}
-                            className="px-2.5 py-1 rounded-full bg-neo-primary/20 text-neo-primary text-[10px] font-bold flex items-center gap-1"
+                            className="px-2.5 py-1 rounded-full bg-lime-400 text-slate-950 text-[10px] font-black flex items-center gap-1"
                           >
                             <RotateCcw size={10} /> New Word
-                          </button>
+                          </motion.button>
                         </div>
                       )}
                     </>
@@ -871,42 +1187,51 @@ const MessageItem = ({
                 {message.game.type === 'tod' && (
                   <div className="space-y-2.5">
                     {message.game.prompt ? (
-                      <div className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-1.5">
+                      <motion.div
+                        key={message.game.prompt}
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        className="p-3 rounded-2xl bg-black/30 border border-pink-400/35 space-y-1.5"
+                      >
                         <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
                             message.game.mode === 'truth'
-                              ? 'bg-neo-cyan/20 text-neo-cyan'
-                              : 'bg-neo-pink/20 text-neo-pink'
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-pink-500 text-white'
                           }`}
                         >
                           {message.game.mode}
                         </span>
-                        <p className="text-xs font-medium leading-relaxed">{message.game.prompt}</p>
+                        <p className="text-xs font-semibold leading-relaxed text-white">{message.game.prompt}</p>
                         {message.game.pickerName && (
-                          <p className="text-[10px] opacity-60">Drawn by {message.game.pickerName}</p>
+                          <p className="text-[10px] text-pink-200/75">Drawn by {message.game.pickerName}</p>
                         )}
-                      </div>
+                      </motion.div>
                     ) : (
-                      <p className="text-xs opacity-80 text-center py-1">
+                      <p className="text-xs text-pink-100/80 text-center py-1">
                         Choose Truth or Dare to draw a challenge!
                       </p>
                     )}
 
                     <div className="grid grid-cols-2 gap-2">
-                      <button
+                      <motion.button
                         type="button"
+                        whileHover={{ scale: 1.04 }}
+                        whileTap={{ scale: 0.94 }}
                         onClick={() => onGameMove?.(message, { drawMode: 'truth' })}
-                        className="py-2 rounded-xl bg-neo-cyan/15 hover:bg-neo-cyan/25 border border-neo-cyan/40 text-neo-cyan text-xs font-black uppercase tracking-wider"
+                        className="py-2 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/60 text-cyan-200 text-xs font-black uppercase tracking-wider shadow"
                       >
                         💬 Truth
-                      </button>
-                      <button
+                      </motion.button>
+                      <motion.button
                         type="button"
+                        whileHover={{ scale: 1.04 }}
+                        whileTap={{ scale: 0.94 }}
                         onClick={() => onGameMove?.(message, { drawMode: 'dare' })}
-                        className="py-2 rounded-xl bg-neo-pink/15 hover:bg-neo-pink/25 border border-neo-pink/40 text-neo-pink text-xs font-black uppercase tracking-wider"
+                        className="py-2 rounded-xl bg-pink-500/25 hover:bg-pink-500/35 border border-pink-400/60 text-pink-200 text-xs font-black uppercase tracking-wider shadow"
                       >
                         🔥 Dare
-                      </button>
+                      </motion.button>
                     </div>
                   </div>
                 )}
@@ -926,6 +1251,194 @@ const MessageItem = ({
                   </div>
                 </div>
 
+                {/* Live Decision Spin Wheel Card */}
+                {message.wheel && (() => {
+                  const opts = message.wheel.options || [];
+                  const n = Math.max(2, opts.length);
+                  const sliceAngle = 360 / n;
+                  const cx = 90;
+                  const cy = 90;
+                  const r = 84;
+
+                  return (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-[290px] sm:min-w-[260px] space-y-3 py-0.5 text-center"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-left">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Disc3 size={15} className="text-neo-primary flex-shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wider truncate">
+                            {message.wheel.title || 'Spin Wheel'}
+                          </span>
+                        </div>
+                        {message.wheel.spinCount > 0 && (
+                          <span className="text-[10px] font-mono opacity-70 flex-shrink-0">
+                            #{message.wheel.spinCount}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative flex flex-col items-center justify-center py-1">
+                        {/* Fixed Top Pointer */}
+                        <div className="w-0 h-0 border-l-[8px] border-r-[8px] border-t-[13px] border-l-transparent border-r-transparent border-t-white drop-shadow z-20 -mb-2" />
+
+                        <div
+                          className="w-[176px] h-[176px] rounded-full shadow-xl border-2 border-white/25 overflow-hidden"
+                          style={{
+                            transform: `rotate(${message.wheel.rotation || 0}deg)`,
+                            transition: 'transform 2.8s cubic-bezier(0.17, 0.67, 0.12, 0.99)'
+                          }}
+                        >
+                          <svg viewBox="0 0 180 180" className="w-full h-full">
+                            {opts.map((label, idx) => {
+                              const startDeg = idx * sliceAngle - 90;
+                              const endDeg = startDeg + sliceAngle;
+                              const startRad = (startDeg * Math.PI) / 180;
+                              const endRad = (endDeg * Math.PI) / 180;
+                              const x1 = cx + r * Math.cos(startRad);
+                              const y1 = cy + r * Math.sin(startRad);
+                              const x2 = cx + r * Math.cos(endRad);
+                              const y2 = cy + r * Math.sin(endRad);
+                              const largeArc = sliceAngle > 180 ? 1 : 0;
+                              const midDeg = startDeg + sliceAngle / 2;
+
+                              return (
+                                <g key={idx}>
+                                  <path
+                                    d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`}
+                                    fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
+                                    stroke="rgba(0,0,0,0.35)"
+                                    strokeWidth="1.2"
+                                  />
+                                  <text
+                                    x={cx + r * 0.58}
+                                    y={cy}
+                                    fill="#081018"
+                                    fontSize="8.5"
+                                    fontWeight="800"
+                                    textAnchor="middle"
+                                    dominantBaseline="middle"
+                                    transform={`rotate(${midDeg} ${cx} ${cy})`}
+                                  >
+                                    {label.length > 10 ? `${label.slice(0, 9)}…` : label}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                            <circle cx={cx} cy={cy} r="13" fill="#0f1528" stroke="#ffffff" strokeWidth="2.5" />
+                          </svg>
+                        </div>
+                      </div>
+
+                      {message.wheel.winner && (
+                        <div className="px-3 py-1.5 rounded-xl bg-black/25 border border-neo-primary/40">
+                          <p className="text-[10px] uppercase tracking-widest opacity-70">
+                            Result {message.wheel.spunBy ? `· Spun by ${message.wheel.spunBy}` : ''}
+                          </p>
+                          <p className="text-sm font-black text-neo-primary truncate">
+                            🎯 {message.wheel.winner}
+                          </p>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onSpinWheel?.(message)}
+                        className="w-full py-2 rounded-xl bg-neo-primary text-black text-xs font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all"
+                      >
+                        {message.wheel.spinCount > 0 ? 'Spin Again' : 'Spin Wheel!'}
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* Live Shared Checklist Card */}
+                {message.checklist && (() => {
+                  const items = message.checklist.items || [];
+                  const doneCount = items.filter((i) => i.done).length;
+                  const pct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+
+                  return (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-[290px] sm:min-w-[265px] space-y-2.5 py-0.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <ListChecks size={15} className="text-neo-primary flex-shrink-0" />
+                          <p className="text-xs font-black uppercase tracking-wider truncate">
+                            {message.checklist.title || 'Shared Checklist'}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-mono opacity-75 flex-shrink-0">
+                          {doneCount}/{items.length}
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
+                        <div
+                          className="h-full bg-neo-primary rounded-full transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                        {items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onChecklistAction?.(message, { toggleId: item.id })}
+                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-all ${item.done
+                              ? 'bg-neo-primary/15 border-neo-primary/40 opacity-80'
+                              : 'bg-black/20 border-neo-border hover:border-neo-primary/40'
+                              }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded-md border flex items-center justify-center flex-shrink-0 ${item.done
+                                ? 'bg-neo-primary border-neo-primary text-black'
+                                : 'border-white/30'
+                                }`}
+                            >
+                              {item.done && <Check size={11} strokeWidth={3} />}
+                            </span>
+                            <span className={`text-xs flex-1 min-w-0 break-words ${item.done ? 'line-through opacity-75' : ''}`}>
+                              {item.text}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!newCheckText.trim()) return;
+                          onChecklistAction?.(message, { addText: newCheckText.trim() });
+                          setNewCheckText('');
+                        }}
+                        className="flex items-center gap-1.5 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={newCheckText}
+                          onChange={(e) => setNewCheckText(e.target.value)}
+                          maxLength={80}
+                          placeholder="Add item..."
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/15 text-xs text-inherit placeholder:text-white/45 outline-none focus:border-neo-primary"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newCheckText.trim()}
+                          className="p-1.5 rounded-xl bg-neo-primary text-black disabled:opacity-40 flex-shrink-0"
+                          title="Add checklist item"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })()}
+
                 <div className="space-y-2">
                   {message.poll.options.map((opt) => {
                     const count = opt.votes?.length || 0;
@@ -940,11 +1453,10 @@ const MessageItem = ({
                           e.stopPropagation();
                           onVotePoll?.(message, opt.id);
                         }}
-                        className={`w-full relative overflow-hidden rounded-xl border px-3 py-2 text-left transition-all ${
-                          voted
-                            ? 'border-neo-primary bg-neo-primary/15'
-                            : 'border-neo-border bg-black/15 hover:bg-black/25'
-                        }`}
+                        className={`w-full relative overflow-hidden rounded-xl border px-3 py-2 text-left transition-all ${voted
+                          ? 'border-neo-primary bg-neo-primary/15'
+                          : 'border-neo-border bg-black/15 hover:bg-black/25'
+                          }`}
                       >
                         <div
                           className="absolute inset-y-0 left-0 bg-neo-primary/20 transition-all duration-300"
@@ -1073,72 +1585,77 @@ const MessageItem = ({
                   </p>
                 )}
 
-                {message.effect && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onTriggerEffect?.(message.effect);
-                    }}
-                    className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/25 hover:bg-neo-primary/20 border border-white/10 text-[10px] font-bold text-neo-primary transition-colors"
-                  >
-                    <Sparkles size={10} /> Replay {message.effect}
-                  </button>
-                )}
-              </>
-            )}
+                  {message.effect && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTriggerEffect?.(message.effect);
+                      }}
+                      className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/25 hover:bg-neo-primary/20 border border-white/10 text-[10px] font-bold text-neo-primary transition-colors"
+                    >
+                      <Sparkles size={10} /> Replay {message.effect}
+                    </button>
+                  )}
+                </>
+              )}
 
-            {/* Timestamp & Status */}
-            <div className={isStickerOnly ? `mt-1 flex ${isOwn ? 'justify-end' : 'justify-start'}` : 'mt-2 flex items-center justify-end gap-2 opacity-65'}>
-              <div className={isStickerOnly ? 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-neo-surface/85 border border-neo-border' : 'inline-flex items-center gap-1.5'}>
-                {message.starredBy?.includes(user?._id) && (
-                  <Star size={10} className="fill-amber-400 text-amber-400" />
-                )}
-                {isPinned && <Pin size={10} className="text-neo-primary" />}
-                {message.edited && (
-                  <span className="text-[9px] italic opacity-75">edited</span>
-                )}
-                <span className="text-[9px] font-bold tracking-widest text-neo-text-dim uppercase">
-                  {time}
-                </span>
-                {isOwn && (
-                  <span className="transition-all duration-300">
-                    {message.status === 'sending' ? (
-                      <Clock size={10} className="animate-spin text-neo-primary" />
-                    ) : message.status === 'seen' ? (
-                      <CheckCheck size={12} className="text-neo-cyan" />
-                    ) : (
-                      <Check size={12} className="text-neo-text-dim" />
-                    )}
+              {/* Timestamp & Status */}
+              <div className={isStickerOnly ? `mt-1 flex ${isOwn ? 'justify-end' : 'justify-start'}` : 'mt-2 flex items-center justify-end gap-2 opacity-65'}>
+                <div className={isStickerOnly ? 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-neo-surface/85 border border-neo-border' : 'inline-flex items-center gap-1.5'}>
+                  {message.silent && (
+                    <BellOff size={10} className="text-neo-text-dim" title="Sent silently (no sound)" />
+                  )}
+                  {message.scheduledSent && (
+                    <Clock size={10} className="text-neo-cyan" title="Scheduled message" />
+                  )}
+                  {message.starredBy?.includes(user?._id) && (
+                    <Star size={10} className="fill-amber-400 text-amber-400" />
+                  )}
+                  {isPinned && <Pin size={10} className="text-neo-primary" />}
+                  {message.edited && (
+                    <span className="text-[9px] italic opacity-75">edited</span>
+                  )}
+                  <span className="text-[9px] font-bold tracking-widest text-neo-text-dim uppercase">
+                    {time}
                   </span>
-                )}
+                  {isOwn && (
+                    <span className="transition-all duration-300">
+                      {message.status === 'sending' ? (
+                        <Clock size={10} className="animate-spin text-neo-primary" />
+                      ) : message.status === 'seen' ? (
+                        <CheckCheck size={12} className="text-neo-cyan" />
+                      ) : (
+                        <Check size={12} className="text-neo-text-dim" />
+                      )}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Emoji Reaction Pills */}
-          {reactionEntries.length > 0 && (
-            <div className={`flex flex-wrap gap-1 mt-1 ${isOwn ? 'justify-end' : 'justify-start'}`}>
-              {reactionEntries.map(([emoji, users]) => {
-                const iReacted = users.includes(user?._id);
-                return (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => onReact?.(message, emoji)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border shadow-sm transition-transform active:scale-90 ${
-                      iReacted
+            {/* Emoji Reaction Pills */}
+            {reactionEntries.length > 0 && (
+              <div className={`flex flex-wrap gap-1 mt-1 ${isOwn ? 'justify-end' : 'justify-start'}`}>
+                {reactionEntries.map(([emoji, users]) => {
+                  const iReacted = users.includes(user?._id);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => onReact?.(message, emoji)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border shadow-sm transition-transform active:scale-90 ${iReacted
                         ? 'bg-neo-primary/20 border-neo-primary/50 text-neo-text'
                         : 'bg-neo-surface border-neo-border text-neo-text-dim hover:text-neo-text'
-                    }`}
-                  >
-                    <span>{emoji}</span>
-                    {users.length > 1 && <span className="text-[10px] font-bold">{users.length}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                        }`}
+                    >
+                      <span>{emoji}</span>
+                      {users.length > 1 && <span className="text-[10px] font-bold">{users.length}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </motion.div>
