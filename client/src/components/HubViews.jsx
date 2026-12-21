@@ -60,7 +60,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
   const [copiedId, setCopiedId] = useState(false);
 
   const cleanDigits = search.replace(/\D/g, '');
-  const showDirectorySearch = cleanDigits.length === 10;
+  const showDirectorySearch = cleanDigits.length >= 3 && cleanDigits.length <= 10;
 
   const fetchDirectoryUsers = useCallback(async () => {
     if (!user?._id || !db) return;
@@ -86,7 +86,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
     setSearch(queryText);
     const digits = queryText.replace(/\D/g, '');
 
-    if (digits.length !== 10 || queryText.trim().length > 14) {
+    if (digits.length < 3 || digits.length > 10 || queryText.trim().length > 14) {
       setSearchResults([]);
       return;
     }
@@ -272,7 +272,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
               type="text"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder={subTab === 'discover' ? 'Search Cosmify people by name or ID...' : 'Search connections or 10-digit ID...'}
+              placeholder={subTab === 'discover' ? 'Search Cosmify people by name or ID (e.g. 606)...' : 'Search connections, 606, or 10-digit ID...'}
               autoFocus
               className="flex-1 bg-transparent border-none focus:ring-0 outline-none px-3 py-1.5 text-[13px] md:text-[14px] text-neo-text placeholder:text-neo-text-dim font-light"
             />

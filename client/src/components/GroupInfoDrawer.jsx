@@ -29,6 +29,8 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
   const [addSearching, setAddSearching] = useState(false);
   const [showAddPanel, setShowAddPanel] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
+  const [deletingGroup, setDeletingGroup] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef();
@@ -223,7 +225,7 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
 
   const handleDeleteGroup = async () => {
     if (!isCreator) return;
-    if (!window.confirm(`Permanently delete "${selectedChat?.groupName}" and all messages for everyone?`)) return;
+    setDeletingGroup(true);
     try {
       const q = query(collection(db, 'messages'), where('conversationId', '==', selectedChat._id));
       const snap = await getDocs(q);
@@ -233,11 +235,14 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
         await batch.commit();
       }
       await deleteDoc(doc(db, 'conversations', selectedChat._id));
+      setConfirmDeleteGroup(false);
       onClose();
       setSelectedChat(null);
     } catch (e) {
       console.error(e);
       setError('Failed to delete group.');
+    } finally {
+      setDeletingGroup(false);
     }
   };
 
@@ -519,14 +524,39 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
                 <LogOut size={15} /> Leave Group
               </button>
             )}
-            {isCreator && (
+            {isCreator && !confirmDeleteGroup && (
               <button
                 type="button"
-                onClick={handleDeleteGroup}
+                onClick={() => setConfirmDeleteGroup(true)}
                 className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-neo-pink/10 border border-neo-pink/30 text-neo-pink text-xs font-bold uppercase tracking-widest hover:bg-neo-pink/20 transition-colors"
               >
                 <Trash2 size={15} /> Delete Group
               </button>
+            )}
+            {isCreator && confirmDeleteGroup && (
+              <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 space-y-3">
+                <p className="text-xs font-semibold text-rose-300 leading-snug">
+                  Warning: Deleting &quot;{selectedChat?.groupName}&quot; permanently deletes this group and all messages on both ends (for all members). This cannot be undone.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingGroup}
+                    onClick={() => setConfirmDeleteGroup(false)}
+                    className="flex-1 py-2 rounded-xl border border-neo-border bg-neo-bg text-xs font-bold text-neo-text"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingGroup}
+                    onClick={handleDeleteGroup}
+                    className="flex-1 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                  >
+                    {deletingGroup ? 'Deleting...' : 'Delete'}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>

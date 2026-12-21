@@ -131,7 +131,7 @@ const ChatBox = () => {
   const { selectedChat, user, setSelectedChat, setChats, updateSettings } = useChat();
   const { startCall, turnConfigured } = useCall();
   const [pendingCallType, setPendingCallType] = useState(null);
-  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
+  const [dangerModal, setDangerModal] = useState(null); // null | { type: 'deleteChat' | 'clearChat' | 'deleteMessage', msg? }
   const [deletingChat, setDeletingChat] = useState(false);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
@@ -204,12 +204,12 @@ const ChatBox = () => {
     setSelectedChat((prev) =>
       prev?._id === chatId
         ? {
-            ...prev,
-            blockMessageCounts: {
-              ...(prev.blockMessageCounts || {}),
-              [user._id]: (prev.blockMessageCounts?.[user._id] || 0) + 1
-            }
+          ...prev,
+          blockMessageCounts: {
+            ...(prev.blockMessageCounts || {}),
+            [user._id]: (prev.blockMessageCounts?.[user._id] || 0) + 1
           }
+        }
         : prev
     );
   };
@@ -248,7 +248,7 @@ const ChatBox = () => {
     setShowEmojiPicker(false);
     setImagePreview(null);
     setError(null);
-    setConfirmDeleteChat(false);
+    setDangerModal(null);
     setLiveOtherUser(null);
 
     if (selectedChat?._id) {
@@ -1218,10 +1218,9 @@ const ChatBox = () => {
   };
 
   const handleClearChat = async () => {
-    if (!window.confirm("Are you sure you want to clear all messages from this chat? This cannot be undone.")) return;
-
+    if (!selectedChat?._id) return;
+    setDeletingChat(true);
     try {
-      setLoading(true);
       await clearConversationMessages(selectedChat._id);
 
       await updateDoc(doc(db, 'conversations', selectedChat._id), {
@@ -1231,11 +1230,12 @@ const ChatBox = () => {
       });
 
       setMessages([]);
-      setLoading(false);
+      setDangerModal(null);
     } catch (err) {
       console.error("Purge failure:", err);
       setError("Failed to clear chat. Please try again.");
-      setLoading(false);
+    } finally {
+      setDeletingChat(false);
     }
   };
 
@@ -1246,13 +1246,27 @@ const ChatBox = () => {
       const deletedId = selectedChat._id;
       await deleteConversation(selectedChat, user, updateSettings);
       setChats((prev) => prev.filter((c) => c._id !== deletedId));
-      setConfirmDeleteChat(false);
+      setDangerModal(null);
       setSelectedChat(null);
     } catch (err) {
       console.error('Delete chat failure:', err);
       setError('Failed to delete conversation. Please try again.');
     } finally {
       setDeletingChat(false);
+    }
+  };
+
+  const handleConfirmDangerModal = async () => {
+    if (!dangerModal) return;
+    if (dangerModal.type === 'clearChat') {
+      await handleClearChat();
+    } else if (dangerModal.type === 'deleteChat') {
+      await handleDeleteChat();
+    } else if (dangerModal.type === 'deleteMessage' && dangerModal.msg) {
+      setDeletingChat(true);
+      await handleDeleteMessage(dangerModal.msg);
+      setDeletingChat(false);
+      setDangerModal(null);
     }
   };
 
@@ -1635,8 +1649,8 @@ const ChatBox = () => {
             onToggleMute={() => toggleChatPreference('mutedChats')}
             isArchived={isChatArchived}
             onToggleArchive={() => toggleChatPreference('archivedChats')}
-            onClearChat={handleClearChat}
-            onDeleteChat={() => setConfirmDeleteChat(true)}
+            onClearChat={() => setDangerModal({ type: 'clearChat' })}
+            onDeleteChat={() => setDangerModal({ type: 'deleteChat' })}
             onBlockUser={handleBlockUser}
             onLeaveGroup={handleLeaveGroup}
             isBlocked={isBlockedByMe}
@@ -1738,603 +1752,603 @@ const ChatBox = () => {
       {/* Split Command Workspace: Main Feed + Right Live Context Deck */}
       <div className="flex-1 flex min-h-0 min-w-0 relative">
         <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
-      {/* Message Feed */}
-      <div
-        ref={feedRef}
-        onScroll={() => {
-          const el = feedRef.current;
-          if (!el) return;
-          const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-          setShowScrollBottom(distFromBottom > 240);
-        }}
-        className="w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-7 py-4 md:py-5 z-10 no-scrollbar relative"
-      >
-        {loading && messages.length === 0 && (
-          <div className="flex justify-center py-20">
-            <div className="w-10 h-10 border-4 border-neo-primary border-t-transparent rounded-full animate-spin" />
-          </div>
-        )}
-
-        {error && (
-          <div className="sticky top-3 left-0 right-0 z-50 flex justify-center mb-3">
-            <div className="bg-neo-pink text-white px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-widest shadow-lg flex items-center gap-2">
-              <span>{error}</span>
-              <button type="button" onClick={() => setError(null)}><X size={14} /></button>
-            </div>
-          </div>
-        )}
-
-        <div className="w-full flex flex-col gap-2 md:gap-3">
-          <AnimatePresence initial={false}>
-            {messages.map((m, index) => {
-              const messageDate = new Date(m.createdAt).toLocaleDateString();
-              const prevMessageDate = index > 0 ? new Date(messages[index - 1].createdAt).toLocaleDateString() : null;
-              const showDateSeparator = messageDate !== prevMessageDate;
-
-              const formatHeaderDate = (dateStr) => {
-                const date = new Date(dateStr);
-                const today = new Date();
-                const yesterday = new Date();
-                yesterday.setDate(today.getDate() - 1);
-
-                if (date.toLocaleDateString() === today.toLocaleDateString()) return 'Today';
-                if (date.toLocaleDateString() === yesterday.toLocaleDateString()) return 'Yesterday';
-                return date.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
-              };
-
-              const isCurrentSearchMatch =
-                searchMatches.length > 0 && searchMatches[matchIndex] === m._id;
-
-              return (
-                <div key={m._id}>
-                  {showDateSeparator && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="w-full flex items-center gap-3 my-4 relative z-20 pointer-events-none"
-                    >
-                      <div className="flex-1 h-px bg-gradient-to-r from-transparent to-neo-border" />
-                      <span
-                        className="px-3.5 py-1 rounded-full bg-neo-surface/85 text-[10px] font-black text-neo-primary uppercase tracking-[0.22em] border border-neo-border pointer-events-auto backdrop-blur-md shadow-sm"
-                      >
-                        ✦ {formatHeaderDate(m.createdAt)} ✦
-                      </span>
-                      <div className="flex-1 h-px bg-gradient-to-l from-transparent to-neo-border" />
-                    </motion.div>
-                  )}
-                  <MessageItem
-                    message={m}
-                    isOwn={m.senderId === user._id}
-                    isGroup={!!selectedChat?.isGroup}
-                    hideSenderAvatar={isHardBlockedByOther}
-                    isPinned={selectedChat?.pinnedMessage?._id === m._id}
-                    searchQuery={chatSearchQuery}
-                    isHighlightedMatch={isCurrentSearchMatch}
-                    onReply={(msg) => {
-                      setEditingMessage(null);
-                      setReplyingTo(msg);
-                      textInputRef.current?.focus();
-                    }}
-                    onEdit={(msg) => {
-                      setReplyingTo(null);
-                      setEditingMessage(msg);
-                      setNewMessage(msg.text || '');
-                      textInputRef.current?.focus();
-                    }}
-                    onPin={handlePinMessage}
-                    onStar={handleStarMessage}
-                    onForward={(msg) => setForwardTarget(msg)}
-                    onReact={handleReactMessage}
-                    onVotePoll={handleVotePoll}
-                    onGameMove={handleGameMove}
-                    onGhostExpire={handleGhostExpire}
-                    onTriggerEffect={triggerScreenEffect}
-                    onDelete={handleDeleteMessage}
-                    onScrollToMessage={scrollToMessageId}
-                  />
-                </div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-        <div ref={scrollRef} className="h-6 md:h-4" />
-      </div>
-
-      {/* Scroll to Bottom Floating Button */}
-      <AnimatePresence>
-        {showScrollBottom && (
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, scale: 0.8, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 10 }}
-            onClick={() => scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })}
-            className="absolute bottom-24 right-5 md:right-8 z-30 w-10 h-10 rounded-full bg-neo-surface border border-neo-border shadow-xl flex items-center justify-center text-neo-primary hover:scale-105 active:scale-95 transition-transform"
-            title="Jump to latest"
+          {/* Message Feed */}
+          <div
+            ref={feedRef}
+            onScroll={() => {
+              const el = feedRef.current;
+              if (!el) return;
+              const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+              setShowScrollBottom(distFromBottom > 240);
+            }}
+            className="w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-7 py-4 md:py-5 z-10 no-scrollbar relative"
           >
-            <ChevronDown size={20} />
-          </motion.button>
-        )}
-      </AnimatePresence>
+            {loading && messages.length === 0 && (
+              <div className="flex justify-center py-20">
+                <div className="w-10 h-10 border-4 border-neo-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+            )}
 
-      {/* Input Area */}
-      <div className="w-full min-w-0 px-3 pb-3 pt-2 md:px-6 md:pb-5 z-20 flex-shrink-0">
-        {/* Edit Message Preview Strip */}
-        <AnimatePresence>
-          {editingMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              className="w-full mb-2.5 flex items-center justify-between gap-3 bg-neo-surface border border-neo-border border-l-4 border-l-neo-cyan rounded-2xl px-4 py-2.5"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Pencil size={15} className="text-neo-cyan flex-shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-neo-cyan truncate">
-                    Editing Message
-                  </p>
-                  <p className="text-xs text-neo-text-dim truncate">
-                    {editingMessage.text}
-                  </p>
+            {error && (
+              <div className="sticky top-3 left-0 right-0 z-50 flex justify-center mb-3">
+                <div className="bg-neo-pink text-white px-5 py-2 rounded-full text-[11px] font-black uppercase tracking-widest shadow-lg flex items-center gap-2">
+                  <span>{error}</span>
+                  <button type="button" onClick={() => setError(null)}><X size={14} /></button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingMessage(null);
-                  setNewMessage('');
-                }}
-                className="p-1 rounded-full hover:bg-neo-text/10 text-neo-text-dim"
-              >
-                <X size={15} />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        {/* Reply Preview Strip */}
-        <AnimatePresence>
-          {replyingTo && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              className="w-full mb-2.5 flex items-center justify-between gap-3 bg-neo-surface border border-neo-border border-l-4 border-l-neo-primary rounded-2xl px-4 py-2.5"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Reply size={15} className="text-neo-primary flex-shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-neo-primary truncate">
-                    Replying to {replyingTo.senderId === user._id ? 'Yourself' : (replyingTo.senderName || 'Message')}
-                  </p>
-                  <p className="text-xs text-neo-text-dim truncate">
-                    {replyingTo.text || (replyingTo.stickerUrl ? '✨ Sticker' : replyingTo.imageUrl ? '📷 Photo' : replyingTo.audioUrl ? '🎤 Voice message' : '')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReplyingTo(null)}
-                className="p-1 rounded-full hover:bg-neo-text/10 text-neo-text-dim"
-              >
-                <X size={15} />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            )}
 
-        {/* Image Preview Strip */}
-        <AnimatePresence>
-          {imagePreview && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              className="w-full mb-3 flex items-end gap-3 bg-neo-surface border border-neo-border rounded-3xl p-3"
-            >
-              <div className="relative flex-shrink-0">
-                <img
-                  src={imagePreview.dataUrl}
-                  alt="Preview"
-                  className="w-20 h-20 rounded-2xl object-cover border border-neo-border"
-                />
-                <button
-                  type="button"
-                  onClick={() => setImagePreview(null)}
-                  className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-neo-pink text-white flex items-center justify-center hover:scale-110 transition-transform"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-neo-text-dim truncate">{imagePreview.file.name || 'Pasted image'}</p>
-                {uploading && (
-                  <div className="mt-2">
-                    <div className="h-1.5 bg-neo-border rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-neo-primary rounded-full transition-all"
-                        style={{ width: `${uploadProgress}%` }}
+            <div className="w-full flex flex-col gap-2 md:gap-3">
+              <AnimatePresence initial={false}>
+                {messages.map((m, index) => {
+                  const messageDate = new Date(m.createdAt).toLocaleDateString();
+                  const prevMessageDate = index > 0 ? new Date(messages[index - 1].createdAt).toLocaleDateString() : null;
+                  const showDateSeparator = messageDate !== prevMessageDate;
+
+                  const formatHeaderDate = (dateStr) => {
+                    const date = new Date(dateStr);
+                    const today = new Date();
+                    const yesterday = new Date();
+                    yesterday.setDate(today.getDate() - 1);
+
+                    if (date.toLocaleDateString() === today.toLocaleDateString()) return 'Today';
+                    if (date.toLocaleDateString() === yesterday.toLocaleDateString()) return 'Yesterday';
+                    return date.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+                  };
+
+                  const isCurrentSearchMatch =
+                    searchMatches.length > 0 && searchMatches[matchIndex] === m._id;
+
+                  return (
+                    <div key={m._id}>
+                      {showDateSeparator && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="w-full flex items-center gap-3 my-4 relative z-20 pointer-events-none"
+                        >
+                          <div className="flex-1 h-px bg-gradient-to-r from-transparent to-neo-border" />
+                          <span
+                            className="px-3.5 py-1 rounded-full bg-neo-surface/85 text-[10px] font-black text-neo-primary uppercase tracking-[0.22em] border border-neo-border pointer-events-auto backdrop-blur-md shadow-sm"
+                          >
+                            ✦ {formatHeaderDate(m.createdAt)} ✦
+                          </span>
+                          <div className="flex-1 h-px bg-gradient-to-l from-transparent to-neo-border" />
+                        </motion.div>
+                      )}
+                      <MessageItem
+                        message={m}
+                        isOwn={m.senderId === user._id}
+                        isGroup={!!selectedChat?.isGroup}
+                        hideSenderAvatar={isHardBlockedByOther}
+                        isPinned={selectedChat?.pinnedMessage?._id === m._id}
+                        searchQuery={chatSearchQuery}
+                        isHighlightedMatch={isCurrentSearchMatch}
+                        onReply={(msg) => {
+                          setEditingMessage(null);
+                          setReplyingTo(msg);
+                          textInputRef.current?.focus();
+                        }}
+                        onEdit={(msg) => {
+                          setReplyingTo(null);
+                          setEditingMessage(msg);
+                          setNewMessage(msg.text || '');
+                          textInputRef.current?.focus();
+                        }}
+                        onPin={handlePinMessage}
+                        onStar={handleStarMessage}
+                        onForward={(msg) => setForwardTarget(msg)}
+                        onReact={handleReactMessage}
+                        onVotePoll={handleVotePoll}
+                        onGameMove={handleGameMove}
+                        onGhostExpire={handleGhostExpire}
+                        onTriggerEffect={triggerScreenEffect}
+                        onDelete={(msg) => setDangerModal({ type: 'deleteMessage', msg })}
+                        onScrollToMessage={scrollToMessageId}
                       />
                     </div>
-                    <p className="text-[10px] text-neo-primary font-bold mt-1">{uploadProgress}% uploading…</p>
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={sendImage}
-                disabled={uploading}
-                className="flex-shrink-0 w-10 h-10 rounded-full bg-neo-primary flex items-center justify-center text-black hover:opacity-90 disabled:opacity-50 transition-all"
-              >
-                {uploading ? <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> : <Send size={16} />}
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Active Voice Recording Bar, Blocked Banner, OR Message Input Capsule */}
-        {isRecording ? (
-          <div className="relative neo-glass rounded-full flex items-center justify-between px-4 py-2.5 border-neo-pink/50">
-            <div className="flex items-center gap-3">
-              <span className="w-3 h-3 rounded-full bg-neo-pink animate-ping" />
-              <span className="text-sm font-mono font-bold text-neo-text">
-                Recording {formatRecordTime(recordingTime)}
-              </span>
+                  );
+                })}
+              </AnimatePresence>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={cancelRecording}
-                className="px-3 py-1.5 rounded-full bg-neo-pink/15 text-neo-pink text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 hover:bg-neo-pink/25 transition-colors"
-              >
-                <Trash2 size={14} /> Cancel
-              </button>
-              <button
-                type="button"
-                onClick={sendVoiceNote}
-                className="w-10 h-10 rounded-full bg-neo-primary text-black flex items-center justify-center hover:opacity-90 transition-opacity"
-                title="Send Voice Note"
-              >
-                <Square size={14} fill="currentColor" />
-              </button>
-            </div>
+            <div ref={scrollRef} className="h-6 md:h-4" />
           </div>
-        ) : isSendDisabled ? (
-          <div className="w-full rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <UserX size={17} className="text-rose-400 flex-shrink-0" />
-              <p className="text-xs font-semibold text-neo-text truncate">
-                {isBlockedByMe
-                  ? `You blocked ${otherParticipant?.username || 'this contact'}. Unblock to message or call.`
-                  : `You've been blocked · ${BLOCK_MESSAGE_LIMIT}/${BLOCK_MESSAGE_LIMIT} messages sent. Sending locked.`}
-              </p>
-            </div>
-            {isBlockedByMe && (
-              <button
+
+          {/* Scroll to Bottom Floating Button */}
+          <AnimatePresence>
+            {showScrollBottom && (
+              <motion.button
                 type="button"
-                onClick={handleBlockUser}
-                className="px-3.5 py-1.5 rounded-xl bg-neo-primary text-black text-[11px] font-black uppercase tracking-wider flex-shrink-0 hover:opacity-90"
+                initial={{ opacity: 0, scale: 0.8, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.8, y: 10 }}
+                onClick={() => scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })}
+                className="absolute bottom-24 right-5 md:right-8 z-30 w-10 h-10 rounded-full bg-neo-surface border border-neo-border shadow-xl flex items-center justify-center text-neo-primary hover:scale-105 active:scale-95 transition-transform"
+                title="Jump to latest"
               >
-                Unblock
-              </button>
+                <ChevronDown size={20} />
+              </motion.button>
             )}
-          </div>
-        ) : (
-          <form onSubmit={sendMessage} className="w-full relative group">
-            {isBlockedByOther && (
-              <div className="mb-2 px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-amber-200 truncate">
-                  You&apos;ve been blocked · Only {remainingBlockedMessages} of {BLOCK_MESSAGE_LIMIT} messages left
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black font-mono text-[10px] flex-shrink-0">
-                  {blockedSentCount}/{BLOCK_MESSAGE_LIMIT}
-                </span>
-              </div>
-            )}
-            {/* Active Ghost / Screen FX Pills */}
-            {(ghostMode || selectedEffect) && (
-              <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
-                {ghostMode && (
-                  <button
-                    type="button"
-                    onClick={() => setGhostMode(false)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-pink/15 border border-neo-pink/40 text-neo-pink text-[11px] font-bold"
-                  >
-                    <Ghost size={12} /> Secret 10s Self-Destruct <X size={12} />
-                  </button>
-                )}
-                {selectedEffect && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedEffect(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-primary/15 border border-neo-primary/40 text-neo-primary text-[11px] font-bold"
-                  >
-                    <Wand2 size={12} /> FX: {selectedEffect} <X size={12} />
-                  </button>
-                )}
-              </div>
-            )}
+          </AnimatePresence>
 
-            {/* Cosmic Tools & FX Popover */}
+          {/* Input Area */}
+          <div className="w-full min-w-0 px-3 pb-3 pt-2 md:px-6 md:pb-5 z-20 flex-shrink-0">
+            {/* Edit Message Preview Strip */}
             <AnimatePresence>
-              {showToolsTray && !isSendDisabled && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 10, scale: 0.96 }}
-                  className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-2rem))] bg-neo-surface border border-neo-border rounded-3xl shadow-2xl p-3.5 space-y-3 z-40"
-                >
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
-                      Cosmic Actions
-                    </span>
-                    <button type="button" onClick={() => setShowToolsTray(false)} className="text-neo-text-dim hover:text-neo-text">
-                      <X size={14} />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => { setShowToolsTray(false); setIsDoodleModalOpen(true); }}
-                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
-                    >
-                      <Paintbrush size={16} className="text-neo-cyan" />
-                      <span className="text-[10px] font-bold text-neo-text">Doodle</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowToolsTray(false); setIsGameModalOpen(true); }}
-                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
-                    >
-                      <Gamepad2 size={16} className="text-neo-primary" />
-                      <span className="text-[10px] font-bold text-neo-text">Games</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowToolsTray(false); setIsPollModalOpen(true); }}
-                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
-                    >
-                      <BarChart2 size={16} className="text-amber-400" />
-                      <span className="text-[10px] font-bold text-neo-text">Poll</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setGhostMode((g) => !g); setShowToolsTray(false); textInputRef.current?.focus(); }}
-                      className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${ghostMode ? 'bg-neo-pink/15 border-neo-pink text-neo-pink' : 'bg-neo-bg/70 border-neo-border hover:border-neo-pink/50 text-neo-text'
-                        }`}
-                    >
-                      <Ghost size={16} className="text-neo-pink" />
-                      <span className="text-[10px] font-bold">Ghost 10s</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const wrapped = newMessage.trim() ? `||${newMessage.trim()}||` : '||spoiler||';
-                        handleTypingChange(wrapped);
-                        setShowToolsTray(false);
-                        textInputRef.current?.focus();
-                      }}
-                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
-                    >
-                      <EyeOff size={16} className="text-neo-purple" />
-                      <span className="text-[10px] font-bold text-neo-text">Spoiler</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowToolsTray(false); handleStartGame('quiz'); }}
-                      className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
-                    >
-                      <Sparkles size={16} className="text-emerald-400" />
-                      <span className="text-[10px] font-bold text-neo-text">Emoji Quiz</span>
-                    </button>
-                  </div>
-
-                  {/* Send with Particle Effect */}
-                  <div className="pt-1 border-t border-neo-border">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-neo-text-dim mb-1.5">
-                      Screen FX on Send
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[
-                        { id: 'confetti', label: '🎉 Confetti' },
-                        { id: 'hearts', label: '❤️ Hearts' },
-                        { id: 'lightning', label: '⚡ Spark' },
-                        { id: 'fire', label: '🔥 Fire' }
-                      ].map((fx) => (
-                        <button
-                          key={fx.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedEffect((prev) => (prev === fx.id ? null : fx.id));
-                            triggerScreenEffect(fx.id);
-                            setShowToolsTray(false);
-                            textInputRef.current?.focus();
-                          }}
-                          className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${selectedEffect === fx.id
-                            ? 'bg-neo-primary text-black border-neo-primary'
-                            : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
-                            }`}
-                        >
-                          {fx.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Slash Command Palette */}
-            <AnimatePresence>
-              {newMessage.startsWith('/') && !editingMessage && !isSendDisabled && (
+              {editingMessage && (
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
-                  className="absolute bottom-full left-0 mb-2.5 w-72 bg-neo-surface border border-neo-border rounded-2xl shadow-2xl overflow-hidden z-40"
+                  className="w-full mb-2.5 flex items-center justify-between gap-3 bg-neo-surface border border-neo-border border-l-4 border-l-neo-cyan rounded-2xl px-4 py-2.5"
                 >
-                  <div className="px-3.5 py-2 border-b border-neo-border bg-neo-bg/60 flex items-center gap-1.5">
-                    <Sparkles size={12} className="text-neo-primary" />
-                    <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
-                      Quick Slash Commands
-                    </span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Pencil size={15} className="text-neo-cyan flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-neo-cyan truncate">
+                        Editing Message
+                      </p>
+                      <p className="text-xs text-neo-text-dim truncate">
+                        {editingMessage.text}
+                      </p>
+                    </div>
                   </div>
-                  <div className="p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
-                    {SLASH_COMMANDS.filter((c) =>
-                      c.cmd.startsWith(newMessage.trim().toLowerCase().split(' ')[0])
-                    ).map((item) => (
-                      <button
-                        key={item.cmd}
-                        type="button"
-                        onClick={() => handleSlashSelect(item.cmd)}
-                        className="w-full px-3 py-2 rounded-xl hover:bg-neo-primary/10 text-left flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="text-xs font-mono font-bold text-neo-primary">{item.cmd}</span>
-                        <span className="text-[11px] text-neo-text-dim truncate">{item.desc}</span>
-                      </button>
-                    ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMessage(null);
+                      setNewMessage('');
+                    }}
+                    className="p-1 rounded-full hover:bg-neo-text/10 text-neo-text-dim"
+                  >
+                    <X size={15} />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {/* Reply Preview Strip */}
+            <AnimatePresence>
+              {replyingTo && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  className="w-full mb-2.5 flex items-center justify-between gap-3 bg-neo-surface border border-neo-border border-l-4 border-l-neo-primary rounded-2xl px-4 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Reply size={15} className="text-neo-primary flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-neo-primary truncate">
+                        Replying to {replyingTo.senderId === user._id ? 'Yourself' : (replyingTo.senderName || 'Message')}
+                      </p>
+                      <p className="text-xs text-neo-text-dim truncate">
+                        {replyingTo.text || (replyingTo.stickerUrl ? '✨ Sticker' : replyingTo.imageUrl ? '📷 Photo' : replyingTo.audioUrl ? '🎤 Voice message' : '')}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="p-1 rounded-full hover:bg-neo-text/10 text-neo-text-dim"
+                  >
+                    <X size={15} />
+                  </button>
                 </motion.div>
               )}
             </AnimatePresence>
 
-            <EmojiPicker
-              isOpen={showEmojiPicker}
-              mode={pickerMode}
-              onModeChange={setPickerMode}
-              onClose={() => setShowEmojiPicker(false)}
-              onSelect={handleEmojiSelect}
-              onSelectSticker={sendSticker}
-            />
-            <div className="relative neo-glass rounded-full flex items-center p-1.5 md:p-2 pl-3 md:pl-5 gap-1.5 md:gap-3 group-focus-within:border-neo-primary/50 transition-all">
-              <div className="flex items-center gap-0.5 md:gap-1">
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => {
-                    if (showEmojiPicker && pickerMode === 'emojis') {
-                      setShowEmojiPicker(false);
-                    } else {
-                      setPickerMode('emojis');
-                      setShowEmojiPicker(true);
-                    }
-                  }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-amber-400 bg-amber-500/15 opacity-100' : 'text-amber-400/80 hover:text-amber-300 hover:bg-amber-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Emoji Picker"
+            {/* Image Preview Strip */}
+            <AnimatePresence>
+              {imagePreview && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  className="w-full mb-3 flex items-end gap-3 bg-neo-surface border border-neo-border rounded-3xl p-3"
                 >
-                  <Smile className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => {
-                    if (showEmojiPicker && pickerMode === 'stickers') {
-                      setShowEmojiPicker(false);
-                    } else {
-                      setPickerMode('stickers');
-                      setShowEmojiPicker(true);
-                    }
-                  }}
-                  className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-pink-400 bg-pink-500/15 opacity-100' : 'text-pink-400/80 hover:text-pink-300 hover:bg-pink-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Stickers"
-                >
-                  <Sticker className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </motion.button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileSelect}
-                />
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`neo-btn-icon !p-1.5 text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Upload Photo"
-                >
-                  <Paperclip className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => {
-                    setShowEmojiPicker(false);
-                    setShowToolsTray((prev) => !prev);
-                  }}
-                  className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-emerald-400 bg-emerald-500/15 opacity-100' : 'text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Games, Doodle, Polls, Ghost & FX"
-                >
-                  <Plus className={`w-[18px] h-[18px] md:w-5 md:h-5 transition-transform ${showToolsTray ? 'rotate-45' : ''}`} />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setIsPollModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-violet-400/80 hover:text-violet-300 hover:bg-violet-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Create Poll"
-                >
-                  <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setIsGameModalOpen(true)}
-                  className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-orange-400/80 hover:text-orange-300 hover:bg-orange-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
-                  title="Play Mini-Game"
-                >
-                  <Gamepad2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
-                </motion.button>
-              </div>
-
-              <input
-                ref={textInputRef}
-                type="text"
-                value={newMessage}
-                onChange={(e) => handleTypingChange(e.target.value)}
-                onPaste={handlePaste}
-                onBlur={clearTyping}
-                disabled={isSendDisabled}
-                placeholder={isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
-                className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isSendDisabled ? 'opacity-30' : ''}`}
-              />
-
-              {(newMessage.trim() || imagePreview) && !isSendDisabled ? (
-                <motion.button
-                  type="submit"
-                  disabled={uploading}
-                  whileHover={{ scale: 1.08 }}
-                  whileTap={{ scale: 0.9 }}
-                  className="w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-opacity duration-200 bg-neo-primary text-black cursor-pointer hover:opacity-95 disabled:opacity-50 shadow-lg shadow-neo-primary/30"
-                  title="Send"
-                >
-                  <Send className="w-[18px] h-[18px]" />
-                </motion.button>
-              ) : (
-                <motion.button
-                  type="button"
-                  disabled={isSendDisabled || uploading}
-                  whileHover={{ scale: 1.08 }}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={startRecording}
-                  className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/30 ${isSendDisabled ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
-                  title="Record Voice Message"
-                >
-                  <Mic className="w-[18px] h-[18px]" />
-                </motion.button>
+                  <div className="relative flex-shrink-0">
+                    <img
+                      src={imagePreview.dataUrl}
+                      alt="Preview"
+                      className="w-20 h-20 rounded-2xl object-cover border border-neo-border"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setImagePreview(null)}
+                      className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-neo-pink text-white flex items-center justify-center hover:scale-110 transition-transform"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-neo-text-dim truncate">{imagePreview.file.name || 'Pasted image'}</p>
+                    {uploading && (
+                      <div className="mt-2">
+                        <div className="h-1.5 bg-neo-border rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-neo-primary rounded-full transition-all"
+                            style={{ width: `${uploadProgress}%` }}
+                          />
+                        </div>
+                        <p className="text-[10px] text-neo-primary font-bold mt-1">{uploadProgress}% uploading…</p>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={sendImage}
+                    disabled={uploading}
+                    className="flex-shrink-0 w-10 h-10 rounded-full bg-neo-primary flex items-center justify-center text-black hover:opacity-90 disabled:opacity-50 transition-all"
+                  >
+                    {uploading ? <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> : <Send size={16} />}
+                  </button>
+                </motion.div>
               )}
-            </div>
-          </form>
-        )}
-      </div>
+            </AnimatePresence>
+
+            {/* Active Voice Recording Bar, Blocked Banner, OR Message Input Capsule */}
+            {isRecording ? (
+              <div className="relative neo-glass rounded-full flex items-center justify-between px-4 py-2.5 border-neo-pink/50">
+                <div className="flex items-center gap-3">
+                  <span className="w-3 h-3 rounded-full bg-neo-pink animate-ping" />
+                  <span className="text-sm font-mono font-bold text-neo-text">
+                    Recording {formatRecordTime(recordingTime)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelRecording}
+                    className="px-3 py-1.5 rounded-full bg-neo-pink/15 text-neo-pink text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 hover:bg-neo-pink/25 transition-colors"
+                  >
+                    <Trash2 size={14} /> Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sendVoiceNote}
+                    className="w-10 h-10 rounded-full bg-neo-primary text-black flex items-center justify-center hover:opacity-90 transition-opacity"
+                    title="Send Voice Note"
+                  >
+                    <Square size={14} fill="currentColor" />
+                  </button>
+                </div>
+              </div>
+            ) : isSendDisabled ? (
+              <div className="w-full rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <UserX size={17} className="text-rose-400 flex-shrink-0" />
+                  <p className="text-xs font-semibold text-neo-text truncate">
+                    {isBlockedByMe
+                      ? `You blocked ${otherParticipant?.username || 'this contact'}. Unblock to message or call.`
+                      : `You've been blocked · ${BLOCK_MESSAGE_LIMIT}/${BLOCK_MESSAGE_LIMIT} messages sent. Sending locked.`}
+                  </p>
+                </div>
+                {isBlockedByMe && (
+                  <button
+                    type="button"
+                    onClick={handleBlockUser}
+                    className="px-3.5 py-1.5 rounded-xl bg-neo-primary text-black text-[11px] font-black uppercase tracking-wider flex-shrink-0 hover:opacity-90"
+                  >
+                    Unblock
+                  </button>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={sendMessage} className="w-full relative group">
+                {isBlockedByOther && (
+                  <div className="mb-2 px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-amber-200 truncate">
+                      You&apos;ve been blocked · Only {remainingBlockedMessages} of {BLOCK_MESSAGE_LIMIT} messages left
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black font-mono text-[10px] flex-shrink-0">
+                      {blockedSentCount}/{BLOCK_MESSAGE_LIMIT}
+                    </span>
+                  </div>
+                )}
+                {/* Active Ghost / Screen FX Pills */}
+                {(ghostMode || selectedEffect) && (
+                  <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
+                    {ghostMode && (
+                      <button
+                        type="button"
+                        onClick={() => setGhostMode(false)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-pink/15 border border-neo-pink/40 text-neo-pink text-[11px] font-bold"
+                      >
+                        <Ghost size={12} /> Secret 10s Self-Destruct <X size={12} />
+                      </button>
+                    )}
+                    {selectedEffect && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEffect(null)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-primary/15 border border-neo-primary/40 text-neo-primary text-[11px] font-bold"
+                      >
+                        <Wand2 size={12} /> FX: {selectedEffect} <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Cosmic Tools & FX Popover */}
+                <AnimatePresence>
+                  {showToolsTray && !isSendDisabled && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                      className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-2rem))] bg-neo-surface border border-neo-border rounded-3xl shadow-2xl p-3.5 space-y-3 z-40"
+                    >
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                          Cosmic Actions
+                        </span>
+                        <button type="button" onClick={() => setShowToolsTray(false)} className="text-neo-text-dim hover:text-neo-text">
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setShowToolsTray(false); setIsDoodleModalOpen(true); }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                        >
+                          <Paintbrush size={16} className="text-neo-cyan" />
+                          <span className="text-[10px] font-bold text-neo-text">Doodle</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowToolsTray(false); setIsGameModalOpen(true); }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                        >
+                          <Gamepad2 size={16} className="text-neo-primary" />
+                          <span className="text-[10px] font-bold text-neo-text">Games</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowToolsTray(false); setIsPollModalOpen(true); }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                        >
+                          <BarChart2 size={16} className="text-amber-400" />
+                          <span className="text-[10px] font-bold text-neo-text">Poll</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setGhostMode((g) => !g); setShowToolsTray(false); textInputRef.current?.focus(); }}
+                          className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${ghostMode ? 'bg-neo-pink/15 border-neo-pink text-neo-pink' : 'bg-neo-bg/70 border-neo-border hover:border-neo-pink/50 text-neo-text'
+                            }`}
+                        >
+                          <Ghost size={16} className="text-neo-pink" />
+                          <span className="text-[10px] font-bold">Ghost 10s</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const wrapped = newMessage.trim() ? `||${newMessage.trim()}||` : '||spoiler||';
+                            handleTypingChange(wrapped);
+                            setShowToolsTray(false);
+                            textInputRef.current?.focus();
+                          }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                        >
+                          <EyeOff size={16} className="text-neo-purple" />
+                          <span className="text-[10px] font-bold text-neo-text">Spoiler</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowToolsTray(false); handleStartGame('quiz'); }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                        >
+                          <Sparkles size={16} className="text-emerald-400" />
+                          <span className="text-[10px] font-bold text-neo-text">Emoji Quiz</span>
+                        </button>
+                      </div>
+
+                      {/* Send with Particle Effect */}
+                      <div className="pt-1 border-t border-neo-border">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-neo-text-dim mb-1.5">
+                          Screen FX on Send
+                        </p>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[
+                            { id: 'confetti', label: '🎉 Confetti' },
+                            { id: 'hearts', label: '❤️ Hearts' },
+                            { id: 'lightning', label: '⚡ Spark' },
+                            { id: 'fire', label: '🔥 Fire' }
+                          ].map((fx) => (
+                            <button
+                              key={fx.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedEffect((prev) => (prev === fx.id ? null : fx.id));
+                                triggerScreenEffect(fx.id);
+                                setShowToolsTray(false);
+                                textInputRef.current?.focus();
+                              }}
+                              className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${selectedEffect === fx.id
+                                ? 'bg-neo-primary text-black border-neo-primary'
+                                : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
+                                }`}
+                            >
+                              {fx.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Slash Command Palette */}
+                <AnimatePresence>
+                  {newMessage.startsWith('/') && !editingMessage && !isSendDisabled && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      className="absolute bottom-full left-0 mb-2.5 w-72 bg-neo-surface border border-neo-border rounded-2xl shadow-2xl overflow-hidden z-40"
+                    >
+                      <div className="px-3.5 py-2 border-b border-neo-border bg-neo-bg/60 flex items-center gap-1.5">
+                        <Sparkles size={12} className="text-neo-primary" />
+                        <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
+                          Quick Slash Commands
+                        </span>
+                      </div>
+                      <div className="p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                        {SLASH_COMMANDS.filter((c) =>
+                          c.cmd.startsWith(newMessage.trim().toLowerCase().split(' ')[0])
+                        ).map((item) => (
+                          <button
+                            key={item.cmd}
+                            type="button"
+                            onClick={() => handleSlashSelect(item.cmd)}
+                            className="w-full px-3 py-2 rounded-xl hover:bg-neo-primary/10 text-left flex items-center justify-between gap-2 transition-colors"
+                          >
+                            <span className="text-xs font-mono font-bold text-neo-primary">{item.cmd}</span>
+                            <span className="text-[11px] text-neo-text-dim truncate">{item.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <EmojiPicker
+                  isOpen={showEmojiPicker}
+                  mode={pickerMode}
+                  onModeChange={setPickerMode}
+                  onClose={() => setShowEmojiPicker(false)}
+                  onSelect={handleEmojiSelect}
+                  onSelectSticker={sendSticker}
+                />
+                <div className="relative neo-glass rounded-full flex items-center p-1.5 md:p-2 pl-3 md:pl-5 gap-1.5 md:gap-3 group-focus-within:border-neo-primary/50 transition-all">
+                  <div className="flex items-center gap-0.5 md:gap-1">
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => {
+                        if (showEmojiPicker && pickerMode === 'emojis') {
+                          setShowEmojiPicker(false);
+                        } else {
+                          setPickerMode('emojis');
+                          setShowEmojiPicker(true);
+                        }
+                      }}
+                      className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'emojis' ? 'text-amber-400 bg-amber-500/15 opacity-100' : 'text-amber-400/80 hover:text-amber-300 hover:bg-amber-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Emoji Picker"
+                    >
+                      <Smile className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => {
+                        if (showEmojiPicker && pickerMode === 'stickers') {
+                          setShowEmojiPicker(false);
+                        } else {
+                          setPickerMode('stickers');
+                          setShowEmojiPicker(true);
+                        }
+                      }}
+                      className={`neo-btn-icon !p-1.5 ${showEmojiPicker && pickerMode === 'stickers' ? 'text-pink-400 bg-pink-500/15 opacity-100' : 'text-pink-400/80 hover:text-pink-300 hover:bg-pink-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Stickers"
+                    >
+                      <Sticker className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                    </motion.button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleFileSelect}
+                    />
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`neo-btn-icon !p-1.5 text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Upload Photo"
+                    >
+                      <Paperclip className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => {
+                        setShowEmojiPicker(false);
+                        setShowToolsTray((prev) => !prev);
+                      }}
+                      className={`neo-btn-icon !p-1.5 ${showToolsTray || ghostMode || selectedEffect ? 'text-emerald-400 bg-emerald-500/15 opacity-100' : 'text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/10'} ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Games, Doodle, Polls, Ghost & FX"
+                    >
+                      <Plus className={`w-[18px] h-[18px] md:w-5 md:h-5 transition-transform ${showToolsTray ? 'rotate-45' : ''}`} />
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setIsPollModalOpen(true)}
+                      className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-violet-400/80 hover:text-violet-300 hover:bg-violet-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Create Poll"
+                    >
+                      <BarChart2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setIsGameModalOpen(true)}
+                      className={`hidden sm:inline-flex neo-btn-icon !p-1.5 text-orange-400/80 hover:text-orange-300 hover:bg-orange-500/10 ${isSendDisabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      title="Play Mini-Game"
+                    >
+                      <Gamepad2 className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                    </motion.button>
+                  </div>
+
+                  <input
+                    ref={textInputRef}
+                    type="text"
+                    value={newMessage}
+                    onChange={(e) => handleTypingChange(e.target.value)}
+                    onPaste={handlePaste}
+                    onBlur={clearTyping}
+                    disabled={isSendDisabled}
+                    placeholder={isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
+                    className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isSendDisabled ? 'opacity-30' : ''}`}
+                  />
+
+                  {(newMessage.trim() || imagePreview) && !isSendDisabled ? (
+                    <motion.button
+                      type="submit"
+                      disabled={uploading}
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.9 }}
+                      className="w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-opacity duration-200 bg-neo-primary text-black cursor-pointer hover:opacity-95 disabled:opacity-50 shadow-lg shadow-neo-primary/30"
+                      title="Send"
+                    >
+                      <Send className="w-[18px] h-[18px]" />
+                    </motion.button>
+                  ) : (
+                    <motion.button
+                      type="button"
+                      disabled={isSendDisabled || uploading}
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={startRecording}
+                      className={`w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition-all duration-200 bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/30 ${isSendDisabled ? 'cursor-not-allowed opacity-20' : 'cursor-pointer'}`}
+                      title="Record Voice Message"
+                    >
+                      <Mic className="w-[18px] h-[18px]" />
+                    </motion.button>
+                  )}
+                </div>
+              </form>
+            )}
+          </div>
         </div>
 
         {/* Desktop Right Live Context Deck */}
@@ -2486,8 +2500,8 @@ const ChatBox = () => {
         isBlocked={isBlockedByMe}
         hideContactDetails={isHardBlockedByOther}
         onToggleBlock={handleBlockUser}
-        onClearChat={handleClearChat}
-        onDeleteChat={() => setConfirmDeleteChat(true)}
+        onClearChat={() => setDangerModal({ type: 'clearChat' })}
+        onDeleteChat={() => setDangerModal({ type: 'deleteChat' })}
       />
 
       {/* Theme Selector Modal */}
@@ -2538,15 +2552,15 @@ const ChatBox = () => {
       {/* Full-Screen Particle FX Overlay */}
       <EffectOverlay activeEffect={activeEffect} />
 
-      {/* Delete Chat Confirmation Modal */}
+      {/* Delete / Clear Chat & Message Confirmation Modal */}
       <AnimatePresence>
-        {confirmDeleteChat && (
+        {dangerModal && (
           <div className="fixed inset-0 z-[215] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => !deletingChat && setConfirmDeleteChat(false)}
+              onClick={() => !deletingChat && setDangerModal(null)}
               className="absolute inset-0 bg-black/75 backdrop-blur-md"
             />
             <motion.div
@@ -2558,21 +2572,38 @@ const ChatBox = () => {
               <div className="w-14 h-14 mx-auto rounded-full bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400">
                 <Trash2 size={24} />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <h3 className="text-base font-black uppercase tracking-wider text-neo-text">
-                  {selectedChat?.isGroup ? 'Delete Group Chat?' : 'Delete Chat?'}
+                  {dangerModal.type === 'clearChat'
+                    ? 'Clear Chat?'
+                    : dangerModal.type === 'deleteMessage'
+                      ? 'Delete Message?'
+                      : selectedChat?.isGroup && selectedChat?.createdBy !== user?._id
+                        ? 'Leave Group Chat?'
+                        : selectedChat?.isGroup
+                          ? 'Delete Group Chat?'
+                          : 'Delete Chat?'}
                 </h3>
                 <p className="text-xs text-neo-text-dim leading-relaxed">
-                  {selectedChat?.isGroup && selectedChat?.createdBy !== user?._id
-                    ? `Leave "${selectedChat?.groupName}" and remove it from your chat list?`
-                    : `Permanently delete this conversation and all its messages? This cannot be undone.`}
+                  {dangerModal.type === 'clearChat'
+                    ? 'Permanently clear all messages in this conversation?'
+                    : dangerModal.type === 'deleteMessage'
+                      ? 'Permanently delete this message from the conversation?'
+                      : selectedChat?.isGroup && selectedChat?.createdBy !== user?._id
+                        ? `Leave "${selectedChat?.groupName}" and remove it from your chat list?`
+                        : 'Permanently delete this conversation and all its messages?'}
                 </p>
+                {!(dangerModal.type === 'deleteChat' && selectedChat?.isGroup && selectedChat?.createdBy !== user?._id) && (
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] font-semibold text-rose-300 leading-snug text-left">
+                    Warning: This will permanently {dangerModal.type === 'clearChat' ? 'clear all messages' : dangerModal.type === 'deleteMessage' ? 'delete this message' : 'delete all chats and messages'} on both ends ({selectedChat?.isGroup ? 'for everyone in this group' : `for both you and ${otherParticipant?.username || 'this contact'}`}). This cannot be undone.
+                  </div>
+                )}
               </div>
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
                   disabled={deletingChat}
-                  onClick={() => setConfirmDeleteChat(false)}
+                  onClick={() => setDangerModal(null)}
                   className="flex-1 py-2.5 rounded-2xl border border-neo-border text-xs font-bold text-neo-text-dim hover:text-neo-text"
                 >
                   Cancel
@@ -2580,10 +2611,16 @@ const ChatBox = () => {
                 <button
                   type="button"
                   disabled={deletingChat}
-                  onClick={handleDeleteChat}
+                  onClick={handleConfirmDangerModal}
                   className="flex-1 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
                 >
-                  {deletingChat ? 'Deleting...' : 'Delete'}
+                  {deletingChat
+                    ? 'Working...'
+                    : dangerModal.type === 'clearChat'
+                      ? 'Clear'
+                      : dangerModal.type === 'deleteChat' && selectedChat?.isGroup && selectedChat?.createdBy !== user?._id
+                        ? 'Leave'
+                        : 'Delete'}
                 </button>
               </div>
             </motion.div>

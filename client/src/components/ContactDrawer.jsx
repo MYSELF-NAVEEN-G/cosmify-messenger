@@ -167,6 +167,11 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
                     Delete Chat
                   </button>
                 )}
+                {(onClearChat || onDeleteChat) && (
+                  <p className="text-[11px] text-rose-300/80 text-center leading-snug px-2">
+                    Note: Clearing or deleting permanently removes messages on both ends.
+                  </p>
+                )}
               </div>
 
               {/* Security Banner */}

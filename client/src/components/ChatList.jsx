@@ -927,8 +927,13 @@ const ChatList = ({ onOpenFindPeople }) => {
                     <p className="text-xs text-neo-text leading-relaxed">
                       {target.isGroup && target.createdBy !== user?._id
                         ? `Leave "${displayName}" and remove it from your chat list?`
-                        : `Permanently delete this conversation and all messages with "${displayName}"? This cannot be undone.`}
+                        : `Permanently delete this conversation and all messages with "${displayName}"?`}
                     </p>
+                    {!(target.isGroup && target.createdBy !== user?._id) && (
+                      <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] font-semibold text-rose-300 leading-snug">
+                        Warning: This will permanently delete all chats and messages on both ends ({target.isGroup ? 'for everyone in the group' : 'for both you and ' + displayName}). This cannot be undone.
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
