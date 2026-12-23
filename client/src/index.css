@@ -169,6 +169,354 @@
   --color-neo-purple: #00e676;
 }
 
+.theme-taylor-swift {
+  --color-neo-bg: #10071f;
+  --color-neo-surface: #1b0e33;
+  --color-neo-border: rgba(192, 132, 252, 0.28);
+  --color-neo-text: #faf5ff;
+  --color-neo-text-dim: #c4b5fd;
+  --color-neo-primary: #c084fc;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #f472b6;
+  --color-neo-msg-own: #6d28d9;
+  --color-neo-msg-other: #1e1338;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #c084fc;
+}
+
+.theme-the-weeknd {
+  --color-neo-bg: #140507;
+  --color-neo-surface: #220a0d;
+  --color-neo-border: rgba(239, 68, 68, 0.28);
+  --color-neo-text: #fff1f2;
+  --color-neo-text-dim: #fda4af;
+  --color-neo-primary: #ef4444;
+  --color-neo-secondary: #fb923c;
+  --color-neo-accent: #f43f5e;
+  --color-neo-msg-own: #991b1b;
+  --color-neo-msg-other: #230b0e;
+  --color-neo-cyan: #fb923c;
+  --color-neo-purple: #f43f5e;
+}
+
+.theme-ariana-grande {
+  --color-neo-bg: #180a16;
+  --color-neo-surface: #281224;
+  --color-neo-border: rgba(244, 114, 182, 0.26);
+  --color-neo-text: #fdf2f8;
+  --color-neo-text-dim: #f9a8d4;
+  --color-neo-primary: #f472b6;
+  --color-neo-secondary: #fde68a;
+  --color-neo-accent: #fb7185;
+  --color-neo-msg-own: #9d174d;
+  --color-neo-msg-other: #261422;
+  --color-neo-cyan: #fde68a;
+  --color-neo-purple: #f472b6;
+}
+
+.theme-billie-eilish {
+  --color-neo-bg: #080a1b;
+  --color-neo-surface: #121633;
+  --color-neo-border: rgba(129, 140, 248, 0.28);
+  --color-neo-text: #eef2ff;
+  --color-neo-text-dim: #a5b4fc;
+  --color-neo-primary: #818cf8;
+  --color-neo-secondary: #22d3ee;
+  --color-neo-accent: #a855f7;
+  --color-neo-msg-own: #3730a3;
+  --color-neo-msg-other: #13152e;
+  --color-neo-cyan: #22d3ee;
+  --color-neo-purple: #a855f7;
+}
+
+.theme-ronaldo {
+  --color-neo-bg: #07130e;
+  --color-neo-surface: #0f2119;
+  --color-neo-border: rgba(16, 185, 129, 0.26);
+  --color-neo-text: #ecfdf5;
+  --color-neo-text-dim: #86efac;
+  --color-neo-primary: #10b981;
+  --color-neo-secondary: #ef4444;
+  --color-neo-accent: #fbbf24;
+  --color-neo-msg-own: #065f46;
+  --color-neo-msg-other: #11211a;
+  --color-neo-cyan: #fbbf24;
+  --color-neo-purple: #ef4444;
+}
+
+.theme-messi {
+  --color-neo-bg: #071320;
+  --color-neo-surface: #0f2238;
+  --color-neo-border: rgba(56, 189, 248, 0.28);
+  --color-neo-text: #f0f9ff;
+  --color-neo-text-dim: #7dd3fc;
+  --color-neo-primary: #38bdf8;
+  --color-neo-secondary: #facc15;
+  --color-neo-accent: #0ea5e9;
+  --color-neo-msg-own: #0369a1;
+  --color-neo-msg-other: #0e1e2e;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #facc15;
+}
+
+.theme-virat-kohli {
+  --color-neo-bg: #081024;
+  --color-neo-surface: #111d3a;
+  --color-neo-border: rgba(59, 130, 246, 0.28);
+  --color-neo-text: #eff6ff;
+  --color-neo-text-dim: #93c5fd;
+  --color-neo-primary: #3b82f6;
+  --color-neo-secondary: #f59e0b;
+  --color-neo-accent: #60a5fa;
+  --color-neo-msg-own: #1d4ed8;
+  --color-neo-msg-other: #111b33;
+  --color-neo-cyan: #60a5fa;
+  --color-neo-purple: #f59e0b;
+}
+
+.theme-dhoni {
+  --color-neo-bg: #0d111a;
+  --color-neo-surface: #161b26;
+  --color-neo-border: rgba(250, 204, 21, 0.28);
+  --color-neo-text: #fefce8;
+  --color-neo-text-dim: #fde047;
+  --color-neo-primary: #facc15;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #eab308;
+  --color-neo-msg-own: #854d0e;
+  --color-neo-msg-other: #161b26;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #facc15;
+}
+
+.theme-bts-ot7,
+.theme-jungkook {
+  --color-neo-bg: #10081c;
+  --color-neo-surface: #1b112c;
+  --color-neo-border: rgba(168, 85, 247, 0.3);
+  --color-neo-text: #faf5ff;
+  --color-neo-text-dim: #d8b4fe;
+  --color-neo-primary: #c084fc;
+  --color-neo-secondary: #facc15;
+  --color-neo-accent: #ec4899;
+  --color-neo-msg-own: #6d28d9;
+  --color-neo-msg-other: #1b132b;
+  --color-neo-cyan: #facc15;
+  --color-neo-purple: #a855f7;
+}
+
+.theme-v-taehyung {
+  --color-neo-bg: #140710;
+  --color-neo-surface: #21101d;
+  --color-neo-border: rgba(244, 63, 94, 0.28);
+  --color-neo-text: #fff1f2;
+  --color-neo-text-dim: #fda4af;
+  --color-neo-primary: #f43f5e;
+  --color-neo-secondary: #a855f7;
+  --color-neo-accent: #fb7185;
+  --color-neo-msg-own: #881337;
+  --color-neo-msg-other: #21101d;
+  --color-neo-cyan: #a855f7;
+  --color-neo-purple: #f43f5e;
+}
+
+.theme-jimin {
+  --color-neo-bg: #081020;
+  --color-neo-surface: #101b2e;
+  --color-neo-border: rgba(56, 189, 248, 0.28);
+  --color-neo-text: #f0f9ff;
+  --color-neo-text-dim: #7dd3fc;
+  --color-neo-primary: #38bdf8;
+  --color-neo-secondary: #c084fc;
+  --color-neo-accent: #7dd3fc;
+  --color-neo-msg-own: #0369a1;
+  --color-neo-msg-other: #101b2e;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #c084fc;
+}
+
+.theme-rm-bts {
+  --color-neo-bg: #080b1f;
+  --color-neo-surface: #121633;
+  --color-neo-border: rgba(129, 140, 248, 0.28);
+  --color-neo-text: #eef2ff;
+  --color-neo-text-dim: #a5b4fc;
+  --color-neo-primary: #818cf8;
+  --color-neo-secondary: #22d3ee;
+  --color-neo-accent: #6366f1;
+  --color-neo-msg-own: #3730a3;
+  --color-neo-msg-other: #121633;
+  --color-neo-cyan: #22d3ee;
+  --color-neo-purple: #818cf8;
+}
+
+.theme-jin-bts {
+  --color-neo-bg: #170915;
+  --color-neo-surface: #241122;
+  --color-neo-border: rgba(244, 114, 182, 0.28);
+  --color-neo-text: #fdf2f8;
+  --color-neo-text-dim: #f9a8d4;
+  --color-neo-primary: #f472b6;
+  --color-neo-secondary: #c084fc;
+  --color-neo-accent: #ec4899;
+  --color-neo-msg-own: #9d174d;
+  --color-neo-msg-other: #241122;
+  --color-neo-cyan: #c084fc;
+  --color-neo-purple: #f472b6;
+}
+
+.theme-suga-bts {
+  --color-neo-bg: #14070c;
+  --color-neo-surface: #1e1018;
+  --color-neo-border: rgba(239, 68, 68, 0.28);
+  --color-neo-text: #fff1f2;
+  --color-neo-text-dim: #fda4af;
+  --color-neo-primary: #ef4444;
+  --color-neo-secondary: #a855f7;
+  --color-neo-accent: #f87171;
+  --color-neo-msg-own: #7f1d1d;
+  --color-neo-msg-other: #1e1018;
+  --color-neo-cyan: #a855f7;
+  --color-neo-purple: #ef4444;
+}
+
+.theme-jhope-bts {
+  --color-neo-bg: #07150f;
+  --color-neo-surface: #102119;
+  --color-neo-border: rgba(16, 185, 129, 0.28);
+  --color-neo-text: #ecfdf5;
+  --color-neo-text-dim: #6ee7b7;
+  --color-neo-primary: #10b981;
+  --color-neo-secondary: #facc15;
+  --color-neo-accent: #34d399;
+  --color-neo-msg-own: #065f46;
+  --color-neo-msg-other: #102119;
+  --color-neo-cyan: #34d399;
+  --color-neo-purple: #facc15;
+}
+
+.theme-iron-man {
+  --color-neo-bg: #140709;
+  --color-neo-surface: #1f1014;
+  --color-neo-border: rgba(239, 68, 68, 0.3);
+  --color-neo-text: #fff1f2;
+  --color-neo-text-dim: #fca5a5;
+  --color-neo-primary: #ef4444;
+  --color-neo-secondary: #38bdf8;
+  --color-neo-accent: #fbbf24;
+  --color-neo-msg-own: #991b1b;
+  --color-neo-msg-other: #1f1014;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #fbbf24;
+}
+
+.theme-captain-america {
+  --color-neo-bg: #080f22;
+  --color-neo-surface: #111930;
+  --color-neo-border: rgba(59, 130, 246, 0.3);
+  --color-neo-text: #eff6ff;
+  --color-neo-text-dim: #93c5fd;
+  --color-neo-primary: #3b82f6;
+  --color-neo-secondary: #ef4444;
+  --color-neo-accent: #60a5fa;
+  --color-neo-msg-own: #1d4ed8;
+  --color-neo-msg-other: #111930;
+  --color-neo-cyan: #60a5fa;
+  --color-neo-purple: #ef4444;
+}
+
+.theme-thor {
+  --color-neo-bg: #071020;
+  --color-neo-surface: #0e1a2e;
+  --color-neo-border: rgba(56, 189, 248, 0.3);
+  --color-neo-text: #f0f9ff;
+  --color-neo-text-dim: #7dd3fc;
+  --color-neo-primary: #38bdf8;
+  --color-neo-secondary: #818cf8;
+  --color-neo-accent: #7dd3fc;
+  --color-neo-msg-own: #0369a1;
+  --color-neo-msg-other: #0e1a2e;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #818cf8;
+}
+
+.theme-hulk {
+  --color-neo-bg: #06130b;
+  --color-neo-surface: #0d1f14;
+  --color-neo-border: rgba(34, 197, 94, 0.3);
+  --color-neo-text: #f0fdf4;
+  --color-neo-text-dim: #86efac;
+  --color-neo-primary: #22c55e;
+  --color-neo-secondary: #a3e635;
+  --color-neo-accent: #4ade80;
+  --color-neo-msg-own: #15803d;
+  --color-neo-msg-other: #0d1f14;
+  --color-neo-cyan: #4ade80;
+  --color-neo-purple: #a3e635;
+}
+
+.theme-black-widow {
+  --color-neo-bg: #120608;
+  --color-neo-surface: #1e0e11;
+  --color-neo-border: rgba(239, 68, 68, 0.3);
+  --color-neo-text: #fef2f2;
+  --color-neo-text-dim: #fca5a5;
+  --color-neo-primary: #ef4444;
+  --color-neo-secondary: #f97316;
+  --color-neo-accent: #f87171;
+  --color-neo-msg-own: #7f1d1d;
+  --color-neo-msg-other: #1e0e11;
+  --color-neo-cyan: #f97316;
+  --color-neo-purple: #ef4444;
+}
+
+.theme-hawkeye,
+.theme-black-panther {
+  --color-neo-bg: #0c0717;
+  --color-neo-surface: #160f26;
+  --color-neo-border: rgba(168, 85, 247, 0.3);
+  --color-neo-text: #faf5ff;
+  --color-neo-text-dim: #d8b4fe;
+  --color-neo-primary: #a855f7;
+  --color-neo-secondary: #6366f1;
+  --color-neo-accent: #c084fc;
+  --color-neo-msg-own: #581c87;
+  --color-neo-msg-other: #160f26;
+  --color-neo-cyan: #6366f1;
+  --color-neo-purple: #a855f7;
+}
+
+.theme-dr-strange {
+  --color-neo-bg: #140b06;
+  --color-neo-surface: #21140d;
+  --color-neo-border: rgba(245, 158, 11, 0.3);
+  --color-neo-text: #fffbeb;
+  --color-neo-text-dim: #fcd34d;
+  --color-neo-primary: #f59e0b;
+  --color-neo-secondary: #fb923c;
+  --color-neo-accent: #fbbf24;
+  --color-neo-msg-own: #9a3412;
+  --color-neo-msg-other: #21140d;
+  --color-neo-cyan: #fbbf24;
+  --color-neo-purple: #fb923c;
+}
+
+.theme-scarlet-witch,
+.theme-spider-man-hero {
+  --color-neo-bg: #16050c;
+  --color-neo-surface: #240b15;
+  --color-neo-border: rgba(255, 30, 66, 0.3);
+  --color-neo-text: #fff1f2;
+  --color-neo-text-dim: #fda4af;
+  --color-neo-primary: #ff1e42;
+  --color-neo-secondary: #00e5ff;
+  --color-neo-accent: #fb7185;
+  --color-neo-msg-own: #9f1239;
+  --color-neo-msg-other: #1b1122;
+  --color-neo-cyan: #00e5ff;
+  --color-neo-purple: #ff1e42;
+}
+
 .theme-dragon-booster {
   --color-neo-bg: #0e0b10;
   --color-neo-surface: #19131c;
@@ -185,31 +533,31 @@
 }
 
 .theme-doraemon {
-  --color-neo-bg: #e0f2fe;
-  --color-neo-surface: #ffffff;
-  --color-neo-border: rgba(2, 132, 199, 0.18);
-  --color-neo-text: #0c2d48;
-  --color-neo-text-dim: #4b7399;
-  --color-neo-primary: #0095d9;
-  --color-neo-secondary: #e11d48;
-  --color-neo-accent: #f59e0b;
-  --color-neo-msg-own: #bae6fd;
-  --color-neo-msg-other: #ffffff;
-  --color-neo-cyan: #0284c7;
-  --color-neo-purple: #e11d48;
+  --color-neo-bg: #061426;
+  --color-neo-surface: #0d2238;
+  --color-neo-border: rgba(56, 189, 248, 0.28);
+  --color-neo-text: #f0f9ff;
+  --color-neo-text-dim: #7dd3fc;
+  --color-neo-primary: #38bdf8;
+  --color-neo-secondary: #facc15;
+  --color-neo-accent: #ec4899;
+  --color-neo-msg-own: #0369a1;
+  --color-neo-msg-other: #0d2238;
+  --color-neo-cyan: #38bdf8;
+  --color-neo-purple: #ec4899;
 }
 
 .theme-shinchan {
-  --color-neo-bg: #fef9e7;
-  --color-neo-surface: #ffffff;
-  --color-neo-border: rgba(220, 38, 38, 0.18);
-  --color-neo-text: #291d18;
-  --color-neo-text-dim: #7c5c50;
-  --color-neo-primary: #dc2626;
-  --color-neo-secondary: #10b981;
-  --color-neo-accent: #eab308;
-  --color-neo-msg-own: #fde68a;
-  --color-neo-msg-other: #ffffff;
+  --color-neo-bg: #12070d;
+  --color-neo-surface: #210d16;
+  --color-neo-border: rgba(250, 204, 21, 0.26);
+  --color-neo-text: #fffbeb;
+  --color-neo-text-dim: #fda4af;
+  --color-neo-primary: #facc15;
+  --color-neo-secondary: #ef4444;
+  --color-neo-accent: #10b981;
+  --color-neo-msg-own: #991b1b;
+  --color-neo-msg-other: #230e17;
   --color-neo-cyan: #0ea5e9;
   --color-neo-purple: #10b981;
 }

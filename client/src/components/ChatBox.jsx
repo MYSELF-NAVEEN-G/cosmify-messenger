@@ -26,7 +26,9 @@ import {
   BLOCK_MESSAGE_LIMIT,
   BLOCKED_AVATAR_URL,
   getChatBlockState,
-  hasBlueId
+  hasBlueId,
+  buildStreakPatch,
+  parseYouTubeVideoId
 } from '../utils/chatActions';
 import {
   Send,
@@ -52,7 +54,6 @@ import {
   Pencil,
   BarChart2,
   Sparkles,
-  EyeOff,
   Plus,
   Paintbrush,
   Gamepad2,
@@ -60,7 +61,10 @@ import {
   Wand2,
   Palette,
   PanelRight,
-  Star
+  Star,
+  Hourglass,
+  Tv,
+  Lock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -91,6 +95,9 @@ const SLASH_COMMANDS = [
   { cmd: '/tod', desc: 'Play Truth or Dare party prompts' },
   { cmd: '/doodle', desc: 'Open Neon Sketch & Doodle Pad' },
   { cmd: '/poll', desc: 'Create an interactive in-chat poll' },
+  { cmd: '/capsule', desc: 'Send a locked Time-Capsule message ⏳' },
+  { cmd: '/watch', desc: 'Start a synced YouTube Watch Party 📺' },
+  { cmd: '/whisper', desc: 'Toggle Hold-to-Peek Whisper privacy mode 🤫' },
   { cmd: '/ghost', desc: 'Toggle 10s self-destruct secret mode' },
   { cmd: '/confetti', desc: 'Burst screen with Confetti 🎉' },
   { cmd: '/hearts', desc: 'Burst screen with Hearts ❤️' },
@@ -158,6 +165,13 @@ const ChatBox = () => {
   const [showContextDeck, setShowContextDeck] = useState(true);
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [ghostMode, setGhostMode] = useState(false);
+  const [whisperMode, setWhisperMode] = useState(false);
+  const [isCapsuleModalOpen, setIsCapsuleModalOpen] = useState(false);
+  const [capsuleText, setCapsuleText] = useState('');
+  const [capsuleDelayMins, setCapsuleDelayMins] = useState(60);
+  const [isWatchModalOpen, setIsWatchModalOpen] = useState(false);
+  const [watchUrlInput, setWatchUrlInput] = useState('');
+  const [watchTitleInput, setWatchTitleInput] = useState('');
   const [selectedEffect, setSelectedEffect] = useState(null);
   const [activeEffect, setActiveEffect] = useState(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -171,6 +185,8 @@ const ChatBox = () => {
   const audioChunksRef = useRef([]);
   const recordTimerRef = useRef(null);
   const recordDurationRef = useRef(0);
+  const speechRecRef = useRef(null);
+  const voiceTranscriptRef = useRef('');
 
   // In-chat Search states
   const [showSearch, setShowSearch] = useState(false);
@@ -217,6 +233,7 @@ const ChatBox = () => {
   const buildConvSendPatch = () => ({
     updatedAt: serverTimestamp(),
     ...buildUnreadUpdates(),
+    ...buildStreakPatch(selectedChat, user?._id),
     ...(isBlockedByOther && user?._id
       ? { [`blockMessageCounts.${user._id}`]: increment(1) }
       : {})
@@ -241,6 +258,9 @@ const ChatBox = () => {
     setIsGameModalOpen(false);
     setShowToolsTray(false);
     setGhostMode(false);
+    setWhisperMode(false);
+    setIsCapsuleModalOpen(false);
+    setIsWatchModalOpen(false);
     setSelectedEffect(null);
     initialMsgLoadRef.current = true;
     lastSeenEffectMsgIdRef.current = null;
@@ -625,6 +645,25 @@ const ChatBox = () => {
       setIsDoodleModalOpen(true);
       return;
     }
+    if (cmd === '/capsule') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      setIsCapsuleModalOpen(true);
+      return;
+    }
+    if (cmd === '/watch') {
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      setIsWatchModalOpen(true);
+      return;
+    }
+    if (cmd === '/whisper') {
+      setWhisperMode((prev) => !prev);
+      setNewMessage('');
+      saveDraft(selectedChat?._id, '');
+      textInputRef.current?.focus();
+      return;
+    }
     if (cmd === '/ghost') {
       setGhostMode((prev) => !prev);
       setNewMessage('');
@@ -662,7 +701,7 @@ const ChatBox = () => {
 
     const rawCmd = newMessage.trim().toLowerCase();
     if (!editingMessage) {
-      if (['/poll', '/quiz', '/math', '/wyr', '/guess', '/ttt', '/memory', '/word', '/tod', '/rps', '/doodle', '/ghost', '/confetti', '/hearts', '/lightning', '/fire'].includes(rawCmd)) {
+      if (['/poll', '/quiz', '/math', '/wyr', '/guess', '/ttt', '/memory', '/word', '/tod', '/rps', '/doodle', '/capsule', '/watch', '/whisper', '/ghost', '/confetti', '/hearts', '/lightning', '/fire'].includes(rawCmd)) {
         handleSlashSelect(rawCmd);
         return;
       }
@@ -710,6 +749,7 @@ const ChatBox = () => {
 
     const activeFx = selectedEffect;
     const activeGhost = ghostMode;
+    const activeWhisper = whisperMode;
 
     setNewMessage('');
     saveDraft(selectedChat._id, '');
@@ -718,6 +758,7 @@ const ChatBox = () => {
     setShowToolsTray(false);
     setSelectedEffect(null);
     setGhostMode(false);
+    setWhisperMode(false);
     setError(null);
     clearTyping();
 
@@ -735,6 +776,7 @@ const ChatBox = () => {
       text,
       ...(activeFx ? { effect: activeFx } : {}),
       ...(activeGhost ? { ghostSeconds: 10 } : {}),
+      ...(activeWhisper ? { whisper: true } : {}),
       ...(replyPayload ? { replyTo: replyPayload } : {}),
       createdAt: new Date().toISOString(),
       status: 'sending'
@@ -751,6 +793,7 @@ const ChatBox = () => {
         text,
         ...(activeFx ? { effect: activeFx } : {}),
         ...(activeGhost ? { ghostSeconds: 10 } : {}),
+        ...(activeWhisper ? { whisper: true } : {}),
         ...(replyPayload ? { replyTo: replyPayload } : {}),
         createdAt: serverTimestamp(),
         status: 'sent'
@@ -760,7 +803,7 @@ const ChatBox = () => {
       const convRef = doc(db, 'conversations', selectedChat._id);
       const convUpdate = {
         lastMessage: {
-          text: activeGhost ? '👻 Secret message' : text,
+          text: activeGhost ? '👻 Secret message' : activeWhisper ? '🤫 Whisper message' : text,
           senderId: user._id,
           createdAt: serverTimestamp(),
           status: 'sent'
@@ -871,6 +914,30 @@ const ChatBox = () => {
       recorder.start();
       mediaRecorderRef.current = { recorder, stream };
       setIsRecording(true);
+      voiceTranscriptRef.current = '';
+
+      // Best-effort live speech-to-text capture alongside audio recording
+      try {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRec) {
+          const rec = new SpeechRec();
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.lang = navigator.language || 'en-US';
+          rec.onresult = (event) => {
+            const full = Array.from(event.results || [])
+              .map((r) => r[0]?.transcript || '')
+              .join(' ')
+              .trim();
+            if (full) voiceTranscriptRef.current = full;
+          };
+          rec.onerror = () => {};
+          rec.start();
+          speechRecRef.current = rec;
+        }
+      } catch {
+        // Ignore speech recognition unsupported errors
+      }
 
       recordTimerRef.current = setInterval(() => {
         recordDurationRef.current += 1;
@@ -884,6 +951,12 @@ const ChatBox = () => {
 
   const stopRecordingCleanup = () => {
     if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+    try {
+      speechRecRef.current?.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    speechRecRef.current = null;
     const current = mediaRecorderRef.current;
     if (current?.stream) {
       current.stream.getTracks().forEach(t => t.stop());
@@ -898,6 +971,7 @@ const ChatBox = () => {
       current.recorder.onstop = null;
       current.recorder.stop();
     }
+    voiceTranscriptRef.current = '';
     stopRecordingCleanup();
     setRecordingTime(0);
   };
@@ -908,6 +982,8 @@ const ChatBox = () => {
 
     const finalDuration = Math.max(1, recordDurationRef.current);
     current.recorder.onstop = async () => {
+      const capturedTranscript = voiceTranscriptRef.current.trim();
+      voiceTranscriptRef.current = '';
       const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
       stopRecordingCleanup();
       if (blob.size < 200) return;
@@ -927,6 +1003,7 @@ const ChatBox = () => {
           text: '',
           audioUrl,
           audioDuration: finalDuration,
+          ...(capturedTranscript ? { transcript: capturedTranscript } : {}),
           createdAt: serverTimestamp(),
           status: 'sent'
         });
@@ -968,6 +1045,92 @@ const ChatBox = () => {
       console.error('Delete message failed:', err);
       setError('Could not delete message.');
     }
+  };
+
+  const handleSendCapsule = async (e) => {
+    e.preventDefault();
+    if (!user?._id || !selectedChat?._id || isSendDisabled || !capsuleText.trim()) return;
+    const unlockAtMs = Date.now() + Math.max(1, Number(capsuleDelayMins) || 60) * 60 * 1000;
+    const delayLabel = capsuleDelayMins >= 1440
+      ? `${Math.round(capsuleDelayMins / 1440)}d`
+      : capsuleDelayMins >= 60
+        ? `${Math.round(capsuleDelayMins / 60)}h`
+        : `${capsuleDelayMins}m`;
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: capsuleText.trim(),
+        capsule: {
+          unlockAtMs,
+          label: delayLabel,
+          createdByName: user.username
+        },
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: { text: `⏳ Locked Time Capsule (${delayLabel})`, senderId: user._id, createdAt: serverTimestamp(), status: 'sent' },
+        ...buildConvSendPatch()
+      });
+      applyBlockedSendCountIncrement();
+      setCapsuleText('');
+      setIsCapsuleModalOpen(false);
+    } catch (err) {
+      console.error('Time capsule send failed:', err);
+      setError('Could not lock time capsule.');
+    }
+  };
+
+  const handleStartWatchParty = async (e, preset = null) => {
+    e?.preventDefault?.();
+    if (!user?._id || !selectedChat?._id || isSendDisabled) return;
+    const videoId = preset?.videoId || parseYouTubeVideoId(watchUrlInput);
+    if (!videoId) {
+      setError('Paste a valid YouTube link or video ID.');
+      return;
+    }
+    const title = (preset?.title || watchTitleInput.trim() || 'Cosmify Watch Party').slice(0, 80);
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: '',
+        watchParty: {
+          videoId,
+          title,
+          isPlaying: true,
+          syncedBy: user.username,
+          updatedAtMs: Date.now()
+        },
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: { text: `📺 Watch Party: ${title}`, senderId: user._id, createdAt: serverTimestamp(), status: 'sent' },
+        ...buildConvSendPatch()
+      });
+      applyBlockedSendCountIncrement();
+      setWatchUrlInput('');
+      setWatchTitleInput('');
+      setIsWatchModalOpen(false);
+    } catch (err) {
+      console.error('Watch party start failed:', err);
+      setError('Could not launch Watch Party.');
+    }
+  };
+
+  const handleWatchPartySync = async (msg, nextPlaying) => {
+    if (!msg?._id || !msg.watchParty || !user?._id) return;
+    await updateDoc(doc(db, 'messages', msg._id), {
+      'watchParty.isPlaying': nextPlaying,
+      'watchParty.syncedBy': user.username,
+      'watchParty.updatedAtMs': Date.now()
+    }).catch(console.error);
   };
 
   const handleReactMessage = async (msg, emoji) => {
@@ -1306,7 +1469,7 @@ const ChatBox = () => {
       const picked = themes.find((t) => t.id === themeId);
       await updateSettings({
         defaultTheme: themeId,
-        ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+        ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
           ? { chatWallpaper: 'auto' }
           : {})
       });
@@ -1320,12 +1483,14 @@ const ChatBox = () => {
     }
   };
 
+  const activeThemeObj = themes.find((t) => t.id === chatTheme);
   const customWallpaperUrl = wallpaper === 'custom' && user?.chatWallpaperImage ? user.chatWallpaperImage : '';
+  const themeBgImageUrl = !customWallpaperUrl && wallpaper === 'auto' ? (activeThemeObj?.bgImage || '') : '';
   const customWallpaperDimOpacity =
     user?.chatWallpaperDim === 'light' ? 0.2 : user?.chatWallpaperDim === 'dark' ? 0.65 : 0.4;
 
   const wallpaperClass =
-    customWallpaperUrl
+    customWallpaperUrl || themeBgImageUrl
       ? ''
       : wallpaper === 'auto'
         ? 'wallpaper-theme'
@@ -1342,15 +1507,16 @@ const ChatBox = () => {
                   : '';
 
   const renderWallpaperOverlay = () => {
-    if (customWallpaperUrl) {
+    const bgUrl = customWallpaperUrl || themeBgImageUrl;
+    if (bgUrl) {
       return (
         <div
-          className="pointer-events-none absolute inset-0 z-[1] bg-cover bg-center"
-          style={{ backgroundImage: `url("${customWallpaperUrl}")` }}
+          className="pointer-events-none absolute inset-0 z-[1] bg-cover bg-top"
+          style={{ backgroundImage: `url("${bgUrl}")` }}
         >
           <div
             className="w-full h-full"
-            style={{ backgroundColor: `rgba(0, 0, 0, ${customWallpaperDimOpacity})` }}
+            style={{ backgroundColor: `rgba(6, 8, 18, ${customWallpaperUrl ? customWallpaperDimOpacity : 0.55})` }}
           />
         </div>
       );
@@ -1528,6 +1694,14 @@ const ChatBox = () => {
               {!selectedChat?.isGroup && !isHardBlockedByOther && otherParticipant?.mood && (
                 <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-neo-primary/15 border border-neo-primary/30 text-[10px] font-bold text-neo-primary flex-shrink-0">
                   {otherParticipant.mood}
+                </span>
+              )}
+              {selectedChat?.streak?.count >= 1 && !isHardBlockedByOther && (
+                <span
+                  title={`${selectedChat.streak.count}-day daily chat streak`}
+                  className="hidden sm:inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-black text-amber-300 flex-shrink-0"
+                >
+                  🔥 {selectedChat.streak.count}d
                 </span>
               )}
             </div>
@@ -1841,6 +2015,7 @@ const ChatBox = () => {
                         onReact={handleReactMessage}
                         onVotePoll={handleVotePoll}
                         onGameMove={handleGameMove}
+                        onWatchPartySync={handleWatchPartySync}
                         onGhostExpire={handleGhostExpire}
                         onTriggerEffect={triggerScreenEffect}
                         onDelete={(msg) => setDangerModal({ type: 'deleteMessage', msg })}
@@ -2045,8 +2220,8 @@ const ChatBox = () => {
                     </span>
                   </div>
                 )}
-                {/* Active Ghost / Screen FX Pills */}
-                {(ghostMode || selectedEffect) && (
+                {/* Active Ghost / Whisper / Screen FX Pills */}
+                {(ghostMode || whisperMode || selectedEffect) && (
                   <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
                     {ghostMode && (
                       <button
@@ -2055,6 +2230,15 @@ const ChatBox = () => {
                         className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neo-pink/15 border border-neo-pink/40 text-neo-pink text-[11px] font-bold"
                       >
                         <Ghost size={12} /> Secret 10s Self-Destruct <X size={12} />
+                      </button>
+                    )}
+                    {whisperMode && (
+                      <button
+                        type="button"
+                        onClick={() => setWhisperMode(false)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/45 text-indigo-300 text-[11px] font-bold"
+                      >
+                        <Lock size={12} /> Whisper Hold-to-Peek <X size={12} />
                       </button>
                     )}
                     {selectedEffect && (
@@ -2123,24 +2307,20 @@ const ChatBox = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            const wrapped = newMessage.trim() ? `||${newMessage.trim()}||` : '||spoiler||';
-                            handleTypingChange(wrapped);
-                            setShowToolsTray(false);
-                            textInputRef.current?.focus();
-                          }}
-                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                          onClick={() => { setWhisperMode((w) => !w); setShowToolsTray(false); textInputRef.current?.focus(); }}
+                          className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1 text-center ${whisperMode ? 'bg-indigo-500/20 border-indigo-400 text-indigo-300' : 'bg-neo-bg/70 border-neo-border hover:border-indigo-400/50 text-neo-text'
+                            }`}
                         >
-                          <EyeOff size={16} className="text-neo-purple" />
-                          <span className="text-[10px] font-bold text-neo-text">Spoiler</span>
+                          <Lock size={16} className="text-indigo-400" />
+                          <span className="text-[10px] font-bold">Whisper</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => { setShowToolsTray(false); handleStartGame('quiz'); }}
-                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-neo-primary/60 flex flex-col items-center gap-1 text-center"
+                          onClick={() => { setShowToolsTray(false); setIsCapsuleModalOpen(true); }}
+                          className="p-2.5 rounded-2xl bg-neo-bg/70 border border-neo-border hover:border-amber-400/60 flex flex-col items-center gap-1 text-center"
                         >
-                          <Sparkles size={16} className="text-emerald-400" />
-                          <span className="text-[10px] font-bold text-neo-text">Emoji Quiz</span>
+                          <Hourglass size={16} className="text-amber-300" />
+                          <span className="text-[10px] font-bold text-neo-text">Capsule</span>
                         </button>
                       </div>
 
@@ -2548,6 +2728,146 @@ const ChatBox = () => {
         onClose={() => setIsGameModalOpen(false)}
         onStartGame={handleStartGame}
       />
+
+      {/* Time-Capsule Message Modal */}
+      <AnimatePresence>
+        {isCapsuleModalOpen && (
+          <div className="fixed inset-0 z-[212] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsCapsuleModalOpen(false)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.form
+              onSubmit={handleSendCapsule}
+              initial={{ scale: 0.92, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 12 }}
+              className="relative w-full max-w-sm rounded-[28px] bg-neo-surface border border-neo-border p-6 shadow-2xl space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5 text-amber-300">
+                  <Hourglass size={20} />
+                  <h3 className="text-sm font-black uppercase tracking-wider">Time Capsule</h3>
+                </div>
+                <button type="button" onClick={() => setIsCapsuleModalOpen(false)} className="text-neo-text-dim hover:text-neo-text">
+                  <X size={16} />
+                </button>
+              </div>
+              <p className="text-xs text-neo-text-dim leading-relaxed">
+                Lock a message that stays sealed until the countdown reaches zero.
+              </p>
+              <textarea
+                rows={3}
+                required
+                value={capsuleText}
+                onChange={(e) => setCapsuleText(e.target.value)}
+                placeholder="Write a message for the future..."
+                className="w-full rounded-2xl bg-neo-bg border border-neo-border px-4 py-3 text-xs text-neo-text placeholder:text-neo-text-dim/60 outline-none focus:border-amber-400 resize-none"
+              />
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { mins: 1, label: '1 min' },
+                  { mins: 15, label: '15 min' },
+                  { mins: 60, label: '1 hour' },
+                  { mins: 1440, label: '24 hrs' }
+                ].map((opt) => (
+                  <button
+                    key={opt.mins}
+                    type="button"
+                    onClick={() => setCapsuleDelayMins(opt.mins)}
+                    className={`py-2 rounded-xl text-[11px] font-black border transition-colors ${
+                      capsuleDelayMins === opt.mins
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-neo-bg border-neo-border text-neo-text-dim hover:text-neo-text'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-widest"
+              >
+                Lock &amp; Send Capsule
+              </button>
+            </motion.form>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Synced Watch Party Modal */}
+      <AnimatePresence>
+        {isWatchModalOpen && (
+          <div className="fixed inset-0 z-[212] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsWatchModalOpen(false)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+            />
+            <motion.form
+              onSubmit={(e) => handleStartWatchParty(e)}
+              initial={{ scale: 0.92, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 12 }}
+              className="relative w-full max-w-sm rounded-[28px] bg-neo-surface border border-neo-border p-6 shadow-2xl space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5 text-rose-400">
+                  <Tv size={20} />
+                  <h3 className="text-sm font-black uppercase tracking-wider">Watch Party</h3>
+                </div>
+                <button type="button" onClick={() => setIsWatchModalOpen(false)} className="text-neo-text-dim hover:text-neo-text">
+                  <X size={16} />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={watchUrlInput}
+                onChange={(e) => setWatchUrlInput(e.target.value)}
+                placeholder="Paste YouTube URL or Video ID..."
+                className="w-full rounded-2xl bg-neo-bg border border-neo-border px-4 py-2.5 text-xs text-neo-text placeholder:text-neo-text-dim/60 outline-none focus:border-rose-400"
+              />
+              <input
+                type="text"
+                value={watchTitleInput}
+                onChange={(e) => setWatchTitleInput(e.target.value)}
+                placeholder="Room title (optional)"
+                className="w-full rounded-2xl bg-neo-bg border border-neo-border px-4 py-2.5 text-xs text-neo-text placeholder:text-neo-text-dim/60 outline-none focus:border-rose-400"
+              />
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">Quick Picks</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { videoId: 'jfKfPfyJRdk', title: '🌙 Lofi Beats Live' },
+                    { videoId: '4xDzrJKXOOY', title: '🌌 Synthwave Radio' }
+                  ].map((pick) => (
+                    <button
+                      key={pick.videoId}
+                      type="button"
+                      onClick={(ev) => handleStartWatchParty(ev, pick)}
+                      className="p-2.5 rounded-xl bg-neo-bg border border-neo-border hover:border-rose-400/60 text-left text-[11px] font-bold text-neo-text truncate"
+                    >
+                      {pick.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-widest"
+              >
+                Start Watch Party
+              </button>
+            </motion.form>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Full-Screen Particle FX Overlay */}
       <EffectOverlay activeEffect={activeEffect} />

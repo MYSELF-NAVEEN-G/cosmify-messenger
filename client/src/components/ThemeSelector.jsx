@@ -5,7 +5,17 @@ import { themes } from '../utils/themes';
 import { useChat } from '../context/ChatContext';
 import WallpaperPicker from './WallpaperPicker';
 
-const ThemeEmblem = ({ id, color = '#ffffff' }) => {
+const ThemeEmblem = ({ theme }) => {
+  const { id, primary: color = '#ffffff', bgImage, name } = theme || {};
+  if (bgImage) {
+    return (
+      <img
+        src={bgImage}
+        alt={name || id}
+        className="w-full h-full object-cover object-top"
+      />
+    );
+  }
   switch (id) {
     case 'pokemon':
       return (
@@ -81,11 +91,14 @@ const ThemeEmblem = ({ id, color = '#ffffff' }) => {
   }
 };
 
+const HIDDEN_THEME_CATEGORIES = new Set(['avengers', 'classic']);
+
 const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
   const { user, updateSettings } = useChat();
-  const [filter, setFilter] = useState('all'); // 'all' | 'anime' | 'classic' | 'wallpapers'
+  const [filter, setFilter] = useState('all'); // 'all' | 'bts' | 'celeb' | 'anime' | 'wallpapers'
 
-  const filteredThemes = themes.filter((t) => filter === 'all' || t.category === filter);
+  const visibleThemes = themes.filter((t) => !HIDDEN_THEME_CATEGORIES.has(t.category));
+  const filteredThemes = visibleThemes.filter((t) => filter === 'all' || t.category === filter);
 
   return (
     <AnimatePresence>
@@ -112,7 +125,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                   Cosmify Themes
                 </h3>
                 <p className="text-[11px] text-neo-text-dim">
-                  Cartoon heroes, anime universes & minimal styles with matching artwork
+                  BTS ARMY, celebs & cartoon/anime hero wallpapers
                 </p>
               </div>
               <button type="button" onClick={onClose} className="neo-btn-icon !p-2">
@@ -121,26 +134,32 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
             </div>
 
             {/* Category Filter Tabs */}
-            <div className="px-6 md:px-8 py-3 border-b border-neo-border bg-neo-bg/40 flex items-center gap-2 overflow-x-auto no-scrollbar flex-shrink-0">
-              {[
-                { id: 'all', label: `All (${themes.length})` },
-                { id: 'anime', label: 'Hero & Anime' },
-                { id: 'classic', label: 'Minimal & Cosmic' },
-                { id: 'wallpapers', label: 'Wallpaper & Photo' }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
-                    filter === tab.id
-                      ? 'bg-neo-primary text-black border-neo-primary'
-                      : 'bg-neo-surface text-neo-text-dim border-neo-border hover:text-neo-text'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="px-6 md:px-8 pt-3 pb-2 border-b border-neo-border bg-neo-bg/40 flex-shrink-0 space-y-1.5">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar touch-pan-x">
+                {[
+                  { id: 'all', label: `All (${visibleThemes.length})` },
+                  { id: 'bts', label: 'BTS ARMY 💜' },
+                  { id: 'celeb', label: 'Celebs & Dhoni ⭐' },
+                  { id: 'anime', label: 'Hero & Anime' },
+                  { id: 'wallpapers', label: 'Wallpaper & Photo' }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilter(tab.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+                      filter === tab.id
+                        ? 'bg-neo-primary text-black border-neo-primary'
+                        : 'bg-neo-surface text-neo-text-dim border-neo-border hover:text-neo-text'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-neo-text-dim/80 text-right">
+                ← Swipe to left for more
+              </p>
             </div>
 
             {filter === 'wallpapers' ? (
@@ -161,13 +180,20 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                         ? 'border-neo-cyan ring-2 ring-neo-cyan/30 scale-[0.99]'
                         : 'border-neo-border hover:border-neo-primary/60'
                     }`}
-                    style={{ background: theme.preview }}
+                    style={
+                      theme.bgImage
+                        ? { backgroundImage: `url("${theme.bgImage}")`, backgroundSize: 'cover', backgroundPosition: 'center top' }
+                        : { background: theme.preview }
+                    }
                   >
+                    {theme.bgImage && (
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/55 pointer-events-none" />
+                    )}
                     {/* Top Row: Emblem + Selection Check */}
                     <div className="flex items-start justify-between gap-2 relative z-10">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-black/25 backdrop-blur-sm border border-white/15 flex items-center justify-center flex-shrink-0">
-                          <ThemeEmblem id={theme.id} color={theme.primary} />
+                        <div className="w-10 h-10 rounded-2xl bg-black/25 backdrop-blur-sm border border-white/15 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                          <ThemeEmblem theme={theme} />
                         </div>
                         <div className="min-w-0">
                           <p

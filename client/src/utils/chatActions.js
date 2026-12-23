@@ -38,6 +38,47 @@ export const getBlueIdStatus = (u) => {
 
 export const hasBlueId = (u) => getBlueIdStatus(u) === 'approved';
 
+const formatLocalYmd = (dateObj) => {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+/**
+ * Computes daily chat streak update payload when a user sends a message.
+ */
+export const buildStreakPatch = (chat, senderId) => {
+  if (!chat?._id || !senderId) return {};
+  const now = new Date();
+  const today = formatLocalYmd(now);
+  const yestDate = new Date(now);
+  yestDate.setDate(now.getDate() - 1);
+  const yesterday = formatLocalYmd(yestDate);
+
+  const prev = chat.streak || {};
+  if (prev.lastDate === today) return {};
+  const nextCount = prev.lastDate === yesterday ? (prev.count || 0) + 1 : 1;
+  return {
+    streak: {
+      count: nextCount,
+      lastDate: today,
+      lastSenderId: senderId
+    }
+  };
+};
+
+/**
+ * Extracts a clean 11-character YouTube video ID from any YouTube URL or raw ID.
+ */
+export const parseYouTubeVideoId = (input) => {
+  if (!input || typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/(?:youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+  return match?.[1] || '';
+};
+
 export const BLOCKED_AVATAR_URL =
   'data:image/svg+xml,' +
   encodeURIComponent(

@@ -1080,14 +1080,16 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     </button>
                   </div>
                   <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar snap-x touch-pan-x">
-                    {themes.map((theme) => (
+                    {themes
+                      .filter((theme) => theme.category !== 'avengers' && theme.category !== 'classic')
+                      .map((theme) => (
                       <button
                         key={theme.id}
                         type="button"
                         onClick={() =>
                           updateSettings({
                             defaultTheme: theme.id,
-                            ...(theme.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+                            ...(theme.bgImage || (theme.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
                               ? { chatWallpaper: 'auto' }
                               : {})
                           })
@@ -1096,7 +1098,15 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                           (user?.defaultTheme || 'default') === theme.id ? 'border-neo-primary scale-105' : 'border-neo-border'
                         }`}
                       >
-                        <div className="absolute inset-0" style={{ background: theme.preview }} />
+                        <div
+                          className="absolute inset-0 bg-cover bg-top"
+                          style={
+                            theme.bgImage
+                              ? { backgroundImage: `url("${theme.bgImage}")` }
+                              : { background: theme.preview }
+                          }
+                        />
+                        {theme.bgImage && <div className="absolute inset-0 bg-black/45 pointer-events-none" />}
                         <div className="absolute top-4 left-2 right-2 flex flex-col gap-1.5 pointer-events-none">
                           <div
                             className="h-3 w-10 rounded-full opacity-90"
@@ -1457,7 +1467,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
           const picked = themes.find((t) => t.id === id);
           updateSettings({
             defaultTheme: id,
-            ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+            ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
               ? { chatWallpaper: 'auto' }
               : {})
           });

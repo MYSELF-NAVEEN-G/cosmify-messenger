@@ -20,7 +20,11 @@ import {
   Ghost,
   Sparkles,
   RotateCcw,
-  BellOff
+  BellOff,
+  Hourglass,
+  Tv,
+  Lock,
+  Languages
 } from 'lucide-react';
 
 const GAME_CARD_THEMES = {
@@ -114,6 +118,18 @@ const formatDuration = (secs) => {
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+};
+
+const formatCapsuleRemaining = (ms) => {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs < 10 ? '0' : ''}${secs}s`;
+  return `${secs}s`;
 };
 
 const renderHighlightedSegment = (text, query, keyPrefix) => {
@@ -234,6 +250,7 @@ const MessageItem = ({
   onReact,
   onVotePoll,
   onGameMove,
+  onWatchPartySync,
   onGhostExpire,
   onTriggerEffect,
   onDelete,
@@ -245,8 +262,16 @@ const MessageItem = ({
   const [showActions, setShowActions] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
   const [guessInput, setGuessInput] = useState('');
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [whisperPeeking, setWhisperPeeking] = useState(false);
+  const [watchExpanded, setWatchExpanded] = useState(false);
+  const [translatedText, setTranslatedText] = useState('');
+  const [translating, setTranslating] = useState(false);
+  const [translateLang, setTranslateLang] = useState('en');
+  const [capsuleNowMs, setCapsuleNowMs] = useState(() => Date.now());
   const bubbleRef = useRef(null);
   const touchStartRef = useRef(null);
+  const whisperTimerRef = useRef(null);
 
   useEffect(() => {
     if (!showActions) return;
@@ -304,6 +329,54 @@ const MessageItem = ({
   // Ghost secret message state
   const [ghostRevealed, setGhostRevealed] = useState(false);
   const [ghostCountdown, setGhostCountdown] = useState(null);
+
+  const isCapsuleLocked = Boolean(message.capsule?.unlockAtMs && capsuleNowMs < message.capsule.unlockAtMs);
+
+  useEffect(() => {
+    if (!message.capsule?.unlockAtMs || Date.now() >= message.capsule.unlockAtMs) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setCapsuleNowMs(now);
+      if (now >= message.capsule.unlockAtMs) {
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [message.capsule?.unlockAtMs]);
+
+  useEffect(() => () => {
+    if (whisperTimerRef.current) clearTimeout(whisperTimerRef.current);
+  }, []);
+
+  const handlePeekWhisper = (e) => {
+    e.stopPropagation();
+    setWhisperPeeking(true);
+    if (whisperTimerRef.current) clearTimeout(whisperTimerRef.current);
+    whisperTimerRef.current = setTimeout(() => setWhisperPeeking(false), 4000);
+  };
+
+  const handleTranslate = async (targetLang = translateLang) => {
+    if (!message.text || translating) return;
+    if (translatedText && targetLang === translateLang) {
+      setTranslatedText('');
+      return;
+    }
+    setTranslateLang(targetLang);
+    setTranslating(true);
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(message.text)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const joined = Array.isArray(data?.[0])
+        ? data[0].map((part) => part?.[0] || '').join('')
+        : '';
+      setTranslatedText(joined || 'Translation unavailable');
+    } catch {
+      setTranslatedText('Translation unavailable offline');
+    } finally {
+      setTranslating(false);
+    }
+  };
 
   useEffect(() => {
     if (!ghostRevealed || !message.ghostSeconds || message.ghostVanished) return;
@@ -597,7 +670,22 @@ const MessageItem = ({
                     </button>
                   )}
 
-                  {message.text && (
+                  {message.text && !isCapsuleLocked && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTranslate(translateLang);
+                        setShowActions(false);
+                      }}
+                      title="Translate Message"
+                      className={`p-1.5 rounded-full hover:bg-neo-text/10 transition-colors ${translatedText ? 'text-neo-cyan' : 'text-neo-text-dim hover:text-neo-cyan'}`}
+                    >
+                      <Languages size={13} />
+                    </button>
+                  )}
+
+                  {message.text && !isCapsuleLocked && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1311,48 +1399,161 @@ const MessageItem = ({
 
             {/* Voice / Audio Message */}
             {message.audioUrl && (
-              <div className="flex items-center gap-3 w-full max-w-[270px] sm:min-w-[240px] py-1">
-                <audio ref={audioRef} src={message.audioUrl} preload="metadata" />
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  className="w-9 h-9 rounded-full bg-neo-primary text-black flex items-center justify-center flex-shrink-0 hover:scale-105 active:scale-95 transition-transform"
-                >
-                  {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
-                </button>
-                <div className="flex-1 space-y-1.5">
-                  <div
-                    className="h-1.5 bg-neo-text/20 rounded-full overflow-hidden cursor-pointer"
-                    onClick={(e) => {
-                      const audio = audioRef.current;
-                      if (!audio || !audio.duration) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                      audio.currentTime = pct * audio.duration;
-                    }}
+              <div className="space-y-2 w-full max-w-[270px] sm:min-w-[240px] py-1">
+                <div className="flex items-center gap-3">
+                  <audio ref={audioRef} src={message.audioUrl} preload="metadata" />
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    className="w-9 h-9 rounded-full bg-neo-primary text-black flex items-center justify-center flex-shrink-0 hover:scale-105 active:scale-95 transition-transform"
                   >
+                    {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+                  </button>
+                  <div className="flex-1 space-y-1.5">
                     <div
-                      className="h-full bg-neo-primary rounded-full transition-all duration-100"
-                      style={{ width: `${audioProgress}%` }}
+                      className="h-1.5 bg-neo-text/20 rounded-full overflow-hidden cursor-pointer"
+                      onClick={(e) => {
+                        const audio = audioRef.current;
+                        if (!audio || !audio.duration) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        audio.currentTime = pct * audio.duration;
+                      }}
+                    >
+                      <div
+                        className="h-full bg-neo-primary rounded-full transition-all duration-100"
+                        style={{ width: `${audioProgress}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between items-center text-[10px] font-mono opacity-80 gap-1">
+                      <span>Voice · {formatDuration(audioDuration)}</span>
+                      <div className="flex items-center gap-1">
+                        {message.transcript && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowTranscript((prev) => !prev);
+                            }}
+                            className={`px-1.5 py-0.5 rounded-md font-bold transition-colors ${
+                              showTranscript ? 'bg-neo-primary text-black' : 'bg-black/25 hover:bg-neo-primary hover:text-black'
+                            }`}
+                            title="Toggle Voice Transcript"
+                          >
+                            Aa
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={cycleSpeed}
+                          className="px-1.5 py-0.5 rounded-md bg-black/25 hover:bg-neo-primary hover:text-black font-bold transition-colors"
+                          title="Playback Speed"
+                        >
+                          {playbackSpeed}x
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {message.transcript && showTranscript && (
+                  <div className="px-3 py-2 rounded-xl bg-black/25 border border-white/10 text-xs leading-relaxed text-neo-text">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-neo-primary block mb-0.5">
+                      Voice Transcript
+                    </span>
+                    {message.transcript}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Synced Watch Party Card */}
+            {message.watchParty && (
+              <div className="w-[min(280px,calc(100vw-7rem))] sm:w-[300px] rounded-2xl bg-black/30 border border-rose-400/35 overflow-hidden space-y-2.5 p-2.5 my-0.5">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 text-rose-400 min-w-0">
+                    <Tv size={14} className="flex-shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider truncate">
+                      {message.watchParty.title || 'Watch Party'}
+                    </span>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase flex-shrink-0 ${
+                    message.watchParty.isPlaying ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                  }`}>
+                    {message.watchParty.isPlaying ? 'LIVE SYNC' : 'PAUSED'}
+                  </span>
+                </div>
+
+                {watchExpanded ? (
+                  <div
+                    className="relative w-full rounded-xl overflow-hidden bg-black border border-white/10"
+                    style={{ aspectRatio: '16 / 9' }}
+                  >
+                    <iframe
+                      title={message.watchParty.title || 'Watch Party Video'}
+                      src={`https://www.youtube.com/embed/${encodeURIComponent(message.watchParty.videoId)}?autoplay=${message.watchParty.isPlaying ? 1 : 0}&rel=0`}
+                      className="absolute inset-0 w-full h-full border-0 block"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
                     />
                   </div>
-                  <div className="flex justify-between items-center text-[10px] font-mono opacity-75">
-                    <span>Voice note · {formatDuration(audioDuration)}</span>
-                    <button
-                      type="button"
-                      onClick={cycleSpeed}
-                      className="px-1.5 py-0.5 rounded-md bg-black/25 hover:bg-neo-primary hover:text-black font-bold transition-colors"
-                      title="Playback Speed"
-                    >
-                      {playbackSpeed}x
-                    </button>
-                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWatchExpanded(true);
+                    }}
+                    style={{ aspectRatio: '16 / 9' }}
+                    className="relative w-full rounded-xl overflow-hidden group border border-white/10 block bg-black"
+                  >
+                    <img
+                      src={`https://img.youtube.com/vi/${encodeURIComponent(message.watchParty.videoId)}/hqdefault.jpg`}
+                      alt="Watch Party Preview"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                    <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-1">
+                      <span className="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg">
+                        <Play size={18} className="ml-0.5" />
+                      </span>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-white">Join Watch Party</span>
+                    </div>
+                  </button>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-[10px] min-w-0">
+                  <span className="text-neo-text-dim truncate min-w-0">
+                    Synced by {message.watchParty.syncedBy || 'Host'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onWatchPartySync?.(message, !message.watchParty.isPlaying);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500 hover:text-white text-rose-300 font-black uppercase tracking-wider transition-colors flex-shrink-0"
+                  >
+                    {message.watchParty.isPlaying ? 'Pause All' : 'Play All'}
+                  </button>
                 </div>
               </div>
             )}
 
-            {/* Ghost Secret Message OR Standard Text Content */}
-            {message.ghostVanished ? (
+            {/* Time-Capsule Locked Message */}
+            {message.capsule && isCapsuleLocked ? (
+              <div className="w-full max-w-[265px] p-3 rounded-2xl bg-black/30 border border-amber-400/40 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                    <Hourglass size={12} className="animate-spin" /> Time Capsule Sealed
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-mono font-bold">
+                    {formatCapsuleRemaining(message.capsule.unlockAtMs - capsuleNowMs)}
+                  </span>
+                </div>
+                <p className="text-xs text-neo-text-dim">
+                  Message locked by {message.capsule.createdByName || message.senderName}. Unlocks automatically when the countdown ends.
+                </p>
+              </div>
+            ) : message.ghostVanished ? (
               <div className="flex items-center gap-2 text-xs italic opacity-65 py-0.5">
                 <Ghost size={14} className="text-neo-pink" />
                 <span>Secret message vanished</span>
@@ -1374,6 +1575,13 @@ const MessageItem = ({
               </button>
             ) : (
               <>
+                {message.capsule && !isCapsuleLocked && (
+                  <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 mb-1">
+                    <Hourglass size={11} />
+                    <span>Time Capsule Unlocked ✨</span>
+                  </div>
+                )}
+
                 {message.ghostSeconds && (
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neo-pink mb-1">
                     <Ghost size={11} />
@@ -1385,10 +1593,64 @@ const MessageItem = ({
                   </div>
                 )}
 
-                {message.text && (
+                {message.text && message.whisper ? (
+                  <div
+                    onClick={handlePeekWhisper}
+                    className="cursor-pointer select-none space-y-1"
+                    title="Tap to peek for 4s"
+                  >
+                    <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-indigo-300">
+                      <Lock size={10} />
+                      <span>{whisperPeeking ? 'Whisper (auto-hides in 4s)' : 'Whisper · Tap to Peek'}</span>
+                    </div>
+                    <p className={`text-[14px] md:text-[15px] leading-relaxed font-light tracking-wide whitespace-pre-wrap break-words transition-all duration-200 ${whisperPeeking ? 'blur-0 opacity-100' : 'blur-[5px] opacity-75'}`}>
+                      {renderFormattedText(message.text, searchQuery)}
+                    </p>
+                  </div>
+                ) : message.text && (
                   <p className="text-[14px] md:text-[15px] leading-relaxed font-light tracking-wide whitespace-pre-wrap break-words">
                     {renderFormattedText(message.text, searchQuery)}
                   </p>
+                )}
+
+                {(translating || translatedText) && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-black/25 border border-cyan-400/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[9px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1">
+                        <Languages size={10} /> {translating ? 'Translating...' : `Translated (${translateLang.toUpperCase()})`}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {['en', 'hi', 'ta', 'es', 'ja'].map((code) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (code !== translateLang) handleTranslate(code);
+                            }}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                              translateLang === code ? 'bg-cyan-400 text-slate-950' : 'bg-white/10 text-neo-text-dim hover:text-white'
+                            }`}
+                          >
+                            {code}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTranslatedText('');
+                          }}
+                          className="text-neo-text-dim hover:text-white ml-1"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    </div>
+                    {translatedText && (
+                      <p className="text-xs leading-relaxed text-cyan-50">{translatedText}</p>
+                    )}
+                  </div>
                 )}
 
                   {message.effect && (

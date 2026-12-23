@@ -27,6 +27,13 @@ const ChatPage = () => {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showQuickThemes, setShowQuickThemes] = useState(false);
 
+  const activeThemeId = selectedChat?.theme || user?.defaultTheme || 'default';
+  const activeThemeObj = useMemo(
+    () => themes.find((t) => t.id === activeThemeId),
+    [activeThemeId]
+  );
+  const sidebarBgImage = user?.chatWallpaper !== 'none' ? activeThemeObj?.bgImage : '';
+
   const unreadChatCount = useMemo(
     () => chats.filter((c) => (c.unreadCounts?.[user?._id] || 0) > 0).length,
     [chats, user?._id]
@@ -172,10 +179,18 @@ const ChatPage = () => {
 
       {/* Workspace Panel (Chats / Orbit Radar / Arcade Lounge) */}
       <aside
-        className={`${selectedChat ? 'hidden md:flex' : 'flex'} flex-none w-full md:w-[320px] lg:w-[360px] h-full bg-neo-surface/95 backdrop-blur-xl z-20 flex-col md:border border-neo-border md:rounded-[24px] md:shadow-2xl overflow-hidden relative`}
+        className={`${selectedChat ? 'hidden md:flex' : 'flex'} flex-none w-full md:w-[320px] lg:w-[360px] h-full ${sidebarBgImage ? 'bg-neo-surface/85' : 'bg-neo-surface/95'} backdrop-blur-xl z-20 flex-col md:border border-neo-border md:rounded-[24px] md:shadow-2xl overflow-hidden relative`}
       >
+        {sidebarBgImage && (
+          <div
+            className="pointer-events-none absolute inset-0 z-0 bg-cover bg-top"
+            style={{ backgroundImage: `url("${sidebarBgImage}")` }}
+          >
+            <div className="w-full h-full bg-black/55 backdrop-blur-[1px]" />
+          </div>
+        )}
         {/* Header */}
-        <div className="h-[64px] md:h-[74px] px-4 md:px-5 flex items-center justify-between border-b border-neo-border bg-neo-surface flex-shrink-0">
+        <div className={`relative z-10 h-[64px] md:h-[74px] px-4 md:px-5 flex items-center justify-between border-b border-neo-border ${sidebarBgImage ? 'bg-neo-surface/80 backdrop-blur-md' : 'bg-neo-surface'} flex-shrink-0`}>
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-neo-primary/15 border border-neo-primary/50 flex items-center justify-center p-1.5 flex-shrink-0 md:hidden shadow-md">
               <Logo className="w-full h-full text-neo-primary" />
@@ -235,7 +250,7 @@ const ChatPage = () => {
         <CreateGroupDrawer isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
 
         {/* Active Hub View with Smooth Page Transition */}
-        <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+        <div className="relative z-10 flex-1 overflow-hidden flex flex-col min-h-0">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -259,7 +274,7 @@ const ChatPage = () => {
         </div>
 
         {/* Mobile Bottom Floating Pill Dock (only when browsing sidebar on phone) */}
-        <div className="md:hidden px-2 py-2 border-t border-neo-border bg-neo-surface/95 backdrop-blur-xl flex items-center justify-around gap-1 flex-shrink-0">
+        <div className={`relative z-10 md:hidden px-2 py-2 border-t border-neo-border ${sidebarBgImage ? 'bg-neo-surface/85' : 'bg-neo-surface/95'} backdrop-blur-xl flex items-center justify-around gap-1 flex-shrink-0`}>
           {navTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -308,7 +323,7 @@ const ChatPage = () => {
           const picked = themes.find((t) => t.id === id);
           updateSettings({
             defaultTheme: id,
-            ...(picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle')
+            ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
               ? { chatWallpaper: 'auto' }
               : {})
           });

@@ -621,7 +621,13 @@ const ChatList = ({ onOpenFindPeople }) => {
                         : isHardBlockedByOther
                           ? BLOCKED_AVATAR_URL
                           : (other?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${other?.username || 'user'}`)}
-                      alt="Identity"
+                      onError={(e) => {
+                        const fallback = chat.isGroup
+                          ? `https://api.dicebear.com/7.x/bottts/svg?seed=${chat.groupSeed || chat._id}`
+                          : `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(other?.username || 'user')}`;
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
+                      alt={chat.isGroup ? chat.groupName : (other?.username || 'User')}
                       className="w-full h-full object-cover"
                     />
                     {!chat.isGroup && !isHardBlockedByOther && other?.status === 'online' && other?.lastSeenPrivacy !== 'nobody' && (
@@ -673,6 +679,14 @@ const ChatList = ({ onOpenFindPeople }) => {
                         )}
                       </div>
                       <div className="flex items-center gap-1 ml-2 flex-shrink-0">
+                        {chat.streak?.count >= 1 && !isHardBlockedByOther && (
+                          <span
+                            title={`${chat.streak.count}-day chat streak`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[9px] font-black text-amber-300"
+                          >
+                            🔥{chat.streak.count}
+                          </span>
+                        )}
                         {isPinned && <Pin size={11} className="text-neo-primary" />}
                         {isMuted && <BellOff size={11} className="text-neo-text-dim" />}
                         <span className={`text-[10px] font-bold tracking-tighter ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
