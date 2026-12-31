@@ -65,7 +65,8 @@ import {
   Tv,
   Lock,
   ShieldAlert,
-  Unlock
+  Unlock,
+  Bot
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -84,6 +85,7 @@ import EffectOverlay from './EffectOverlay';
 import { themes, getThemeSettingsPatch } from '../utils/themes';
 import { createGamePayload, applyGameMove } from '../utils/games';
 import { ADMIN_MOD_ID, getAccountBanState, isModerator606, isPrimarySupport606, isSuperAdmin } from '../utils/worldModeration';
+import { SUPPORT_606_QUICK_PROMPTS, generate606AIReply } from '../utils/support606AI';
 import VerificationBadge from './VerificationBadge';
 
 const SLASH_COMMANDS = [
@@ -149,10 +151,13 @@ const ChatBox = () => {
     bannedWorldUserIds = new Set(),
     unblockWorldChatUser,
     adminApplyUserAction,
-    openChatWith606
+    openChatWith606,
+    is606AiEnabled = true,
+    toggle606AI
   } = useChat();
   const { startCall, turnConfigured } = useCall();
   const [unblocking606, setUnblocking606] = useState(false);
+  const [ai606Thinking, setAi606Thinking] = useState(false);
   const [pendingCallType, setPendingCallType] = useState(null);
   const [dangerModal, setDangerModal] = useState(null); // null | { type: 'deleteChat' | 'clearChat' | 'deleteMessage', msg? }
   const [deletingChat, setDeletingChat] = useState(false);
@@ -864,6 +869,10 @@ const ChatBox = () => {
 
       await updateDoc(convRef, convUpdate);
       applyBlockedSendCountIncrement();
+
+      if (isTalkingTo606 && !isSuperAdmin(user) && is606AiEnabled) {
+        trigger606AIReply({ text, hasImage: false });
+      }
     } catch (err) {
       console.error("Error sending message:", err);
       setError(`Send failed: ${err.message}`);
@@ -935,11 +944,75 @@ const ChatBox = () => {
 
       setImagePreview(null);
       setNewMessage('');
+
+      if (isTalkingTo606 && !isSuperAdmin(user) && is606AiEnabled) {
+        trigger606AIReply({ text: caption || '', hasImage: true });
+      }
     } catch (err) {
       console.error('Image send error:', err);
       setError(err?.message || 'Image upload failed. Please try again.');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const trigger606AIReply = async ({ text: userText = '', hasImage = false }) => {
+    if (!isTalkingTo606 || isSuperAdmin(user) || !is606AiEnabled || !selectedChat?._id || !user?._id) return;
+    setAi606Thinking(true);
+    try {
+      const replyText = await generate606AIReply({ text: userText, hasImage, user });
+      if (!replyText) return;
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        displayAs606: true,
+        aiAssisted606: true,
+        isSystem606Notice: true,
+        senderName: 'Cosmify 606 AI',
+        senderAvatar: effectiveOtherParticipant?.avatar || otherParticipant?.avatar || '',
+        text: replyText,
+        type: 'text',
+        status: 'sent',
+        readBy: [user._id],
+        createdAt: serverTimestamp()
+      });
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: {
+          text: replyText.slice(0, 80),
+          senderId: effectiveOtherParticipant?._id || otherParticipant?._id || user._id,
+          createdAt: serverTimestamp(),
+          status: 'sent'
+        },
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn('606 AI reply skipped:', err);
+    } finally {
+      setAi606Thinking(false);
+    }
+  };
+
+  const sendQuick606Prompt = async (promptText) => {
+    if (!promptText || !selectedChat?._id || !user?._id || isSendDisabled || ai606Thinking) return;
+    try {
+      await addDoc(collection(db, 'messages'), {
+        conversationId: selectedChat._id,
+        senderId: user._id,
+        senderName: user.username,
+        senderAvatar: user.avatar,
+        text: promptText,
+        createdAt: serverTimestamp(),
+        status: 'sent'
+      });
+      await updateDoc(doc(db, 'conversations', selectedChat._id), {
+        lastMessage: { text: promptText, senderId: user._id, createdAt: serverTimestamp(), status: 'sent' },
+        ...buildConvSendPatch()
+      });
+      if (isTalkingTo606 && !isSuperAdmin(user) && is606AiEnabled) {
+        await trigger606AIReply({ text: promptText, hasImage: false });
+      }
+    } catch (err) {
+      console.error('Quick 606 prompt failed:', err);
     }
   };
 
@@ -1949,6 +2022,43 @@ const ChatBox = () => {
         )}
       </AnimatePresence>
 
+      {/* 606 AI Support Header Pill (when user chats with 606 or admin views a chat) */}
+      {(isTalkingTo606 && !isSuperAdmin(user)) && (
+        <div className="z-20 bg-emerald-500/10 border-b border-emerald-400/30 px-4 md:px-6 py-1.5 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+            <Bot size={13} />
+            {is606AiEnabled
+              ? '606 AI Active · Instant query help & ban steps'
+              : 'ID 606 Direct Support (AI paused)'}
+          </span>
+          {ai606Thinking && (
+            <span className="text-[10px] font-bold text-amber-300 animate-pulse">
+              606 AI replying...
+            </span>
+          )}
+        </div>
+      )}
+
+      {isSuperAdmin(user) && !selectedChat?.isGroup && !isPrimarySupport606(otherParticipant) && (
+        <div className="z-20 bg-neo-surface/80 border-b border-neo-border px-4 md:px-6 py-1.5 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-neo-text-dim">
+            <Bot size={13} className={is606AiEnabled ? 'text-emerald-400' : 'text-neo-text-dim'} />
+            606 AI Auto-Reply for queries &amp; banned users
+          </span>
+          <button
+            type="button"
+            onClick={toggle606AI}
+            className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+              is606AiEnabled
+                ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                : 'bg-neo-bg text-neo-text-dim border-neo-border'
+            }`}
+          >
+            AI: {is606AiEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      )}
+
       {/* Account Ban / 606 Unblock Review Banner */}
       {(isAccountBannedLockedChat || (myAccountBan.banned && isTalkingTo606) || isAdmin606ViewingAccountBanned || isAdmin606ViewingBanned || isBannedTalkingTo606) && (
         <div className="z-20 bg-amber-500/15 border-b border-amber-400/40 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3">
@@ -2335,6 +2445,27 @@ const ChatBox = () => {
               </div>
             ) : (
               <form onSubmit={sendMessage} className="w-full relative group">
+                {isTalkingTo606 && !isSuperAdmin(user) && is606AiEnabled && (
+                  <div className="mb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {SUPPORT_606_QUICK_PROMPTS.filter(
+                      (p) =>
+                        !p.banOnly ||
+                        myAccountBan.banned ||
+                        Boolean(user?.worldChatBanned) ||
+                        Boolean(user?.groupChatBanned)
+                    ).map((prompt) => (
+                      <button
+                        key={prompt.id}
+                        type="button"
+                        disabled={ai606Thinking}
+                        onClick={() => sendQuick606Prompt(prompt.text)}
+                        className="px-2.5 py-1 rounded-full bg-neo-surface/90 border border-neo-border hover:border-emerald-400/60 text-[10px] font-bold text-neo-text whitespace-nowrap transition-colors disabled:opacity-50"
+                      >
+                        {prompt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {isBlockedByOther && (
                   <div className="mb-2 px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-semibold text-amber-200 truncate">

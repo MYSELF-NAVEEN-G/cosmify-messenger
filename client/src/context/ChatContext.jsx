@@ -1202,6 +1202,27 @@ export const ChatProvider = ({ children }) => {
     })();
   }, [effectiveUser, mod606User?._id, ensureConversationWith606]);
 
+  const is606AiEnabled = useMemo(() => {
+    const modEntry = allUsers.find((u) => String(u.phone || '').trim() === ADMIN_MOD_ID);
+    if (typeof modEntry?.ai606Enabled === 'boolean') return modEntry.ai606Enabled;
+    if (typeof mod606User?.ai606Enabled === 'boolean') return mod606User.ai606Enabled;
+    return true;
+  }, [allUsers, mod606User]);
+
+  const toggle606AI = useCallback(async () => {
+    if (!user?._id || !db || !isSuperAdmin(user)) return;
+    const next = !is606AiEnabled;
+    setUser((prev) => (prev ? { ...prev, ai606Enabled: next } : prev));
+    try {
+      await setDoc(doc(db, 'users', user._id), { ai606Enabled: next }, { merge: true });
+      if (mod606User?._id && mod606User._id !== user._id) {
+        await setDoc(doc(db, 'users', mod606User._id), { ai606Enabled: next }, { merge: true }).catch(() => {});
+      }
+    } catch (err) {
+      console.error('Toggle 606 AI failed:', err);
+    }
+  }, [user, is606AiEnabled, mod606User?._id]);
+
   const logout = useCallback(async () => {
     try {
       if (user?._id && db) {
@@ -1247,6 +1268,8 @@ export const ChatProvider = ({ children }) => {
         bannedWorldUserIds,
         bannedWorldUsers,
         mod606User,
+        is606AiEnabled,
+        toggle606AI,
         acceptWorldChatRules,
         issueWorldChatViolation,
         unblockWorldChatUser,

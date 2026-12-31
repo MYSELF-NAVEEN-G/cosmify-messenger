@@ -10,7 +10,8 @@ import {
   XCircle,
   MessageSquare,
   EyeOff,
-  Unlock
+  Unlock,
+  Bot
 } from 'lucide-react';
 import { addDoc, collection, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -40,6 +41,8 @@ const AdminControlHub = ({ onSwitchToChat }) => {
     setSelectedChat,
     allUsers = [],
     bannedWorldUserIds = new Set(),
+    is606AiEnabled = true,
+    toggle606AI,
     adminApplyUserAction
   } = useChat();
 
@@ -165,6 +168,34 @@ const AdminControlHub = ({ onSwitchToChat }) => {
             <p className="text-sm font-black text-rose-400">{stats.banned}</p>
             <p className="text-[9px] font-bold uppercase tracking-wider text-rose-300">Restricted</p>
           </div>
+        </div>
+
+        {/* 606 AI Support Auto-Reply Toggle */}
+        <div className="p-2.5 rounded-2xl bg-neo-surface border border-neo-border flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 ${is606AiEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neo-bg text-neo-text-dim'}`}>
+              <Bot size={15} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-wider text-neo-text truncate">
+                606 AI Query &amp; Ban Reply
+              </p>
+              <p className="text-[9px] text-neo-text-dim truncate">
+                Auto-guides users on queries &amp; what to do after ban
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggle606AI}
+            className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border flex-shrink-0 transition-colors ${
+              is606AiEnabled
+                ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                : 'bg-neo-bg text-neo-text-dim border-neo-border'
+            }`}
+          >
+            {is606AiEnabled ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         {/* Color Legend */}
