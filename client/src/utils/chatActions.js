@@ -36,7 +36,51 @@ export const getBlueIdStatus = (u) => {
   return 'none';
 };
 
-export const hasBlueId = (u) => getBlueIdStatus(u) === 'approved';
+export const VERIFICATION_BADGES = {
+  blue: {
+    type: 'blue',
+    label: 'Verified User',
+    shortLabel: 'Blue',
+    description: 'Blue Verification (Users)',
+    iconClass: 'text-blue-500 fill-blue-500/10',
+    pillClass: 'bg-blue-500/10 border-blue-500/25 text-blue-500'
+  },
+  red: {
+    type: 'red',
+    label: 'Celebrity / VIP',
+    shortLabel: 'Red',
+    description: 'Red Verification (Celebs & Popular)',
+    iconClass: 'text-rose-500 fill-rose-500/15',
+    pillClass: 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+  },
+  green: {
+    type: 'green',
+    label: 'Special Person',
+    shortLabel: 'Green',
+    description: 'Green Verification (Special Persons)',
+    iconClass: 'text-emerald-400 fill-emerald-400/15',
+    pillClass: 'bg-emerald-500/10 border-emerald-400/30 text-emerald-400'
+  }
+};
+
+export const getVerificationBadge = (u) => {
+  if (!u) return 'none';
+  const explicit = String(u.verificationBadge || '').trim().toLowerCase();
+  if (explicit === 'blue' || explicit === 'red' || explicit === 'green') {
+    return explicit;
+  }
+  if (explicit === 'none') {
+    return 'none';
+  }
+  return getBlueIdStatus(u) === 'approved' ? 'blue' : 'none';
+};
+
+export const getVerificationMeta = (u) => {
+  const type = typeof u === 'string' ? u : getVerificationBadge(u);
+  return VERIFICATION_BADGES[type] || null;
+};
+
+export const hasBlueId = (u) => getVerificationBadge(u) !== 'none';
 
 const formatLocalYmd = (dateObj) => {
   const y = dateObj.getFullYear();

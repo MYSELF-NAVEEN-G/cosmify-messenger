@@ -36,9 +36,10 @@ import { doc, updateDoc, setDoc, deleteDoc, getDoc, serverTimestamp } from 'fire
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
 import WallpaperPicker from './WallpaperPicker';
-import { themes, wallpapers, nameColors, soundStyles, playNotificationChime } from '../utils/themes';
+import VerificationBadge from './VerificationBadge';
+import { themes, wallpapers, nameColors, soundStyles, playNotificationChime, getThemeSettingsPatch } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
-import { toggleUserBlock, getBlueIdStatus, hasBlueId } from '../utils/chatActions';
+import { toggleUserBlock, getBlueIdStatus, getVerificationMeta, hasBlueId, VERIFICATION_BADGES } from '../utils/chatActions';
 import {
   getNotificationPermission,
   requestBrowserNotificationPermission,
@@ -65,7 +66,7 @@ const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement })
 );
 
 const SettingsDrawer = ({ isOpen, onClose }) => {
-  const { user, logout, updateSettings } = useChat();
+  const { user, logout, updateSettings, allThemes = themes } = useChat();
   const [view, setView] = useState('main'); // main, profile, account, privacy, chats, features
   const [name, setName] = useState(user?.username || '');
   const [avatar, setAvatar] = useState(user?.avatar || '');
@@ -80,17 +81,20 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const [canInstall, setCanInstall] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
+  const [pendingQuickTheme, setPendingQuickTheme] = useState(null);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
   const [showNameColorPicker, setShowNameColorPicker] = useState(false);
   const [showSettingsSearch, setShowSettingsSearch] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [copiedId, setCopiedId] = useState(false);
   const [blueIdReason, setBlueIdReason] = useState(user?.blueIdReason || '');
+  const [requestedBadgeTier, setRequestedBadgeTier] = useState(user?.requestedVerificationBadge || 'blue');
   const [blueIdSubmitting, setBlueIdSubmitting] = useState(false);
   const [blueIdError, setBlueIdError] = useState('');
   const fileInputRef = useRef();
 
   const blueIdStatus = getBlueIdStatus(user);
+  const verificationMeta = getVerificationMeta(user);
   const isBlueVerified = hasBlueId(user);
 
   // Account settings
@@ -146,33 +150,44 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
     if (!user?._id || !db || isBlueVerified) return;
     setBlueIdSubmitting(true);
     setBlueIdError('');
-    const reasonText = blueIdReason.trim() || 'Requesting Blue ID verification';
+    const chosenTier = ['blue', 'red', 'green'].includes(requestedBadgeTier) ? requestedBadgeTier : 'blue';
+    const tierLabel = VERIFICATION_BADGES[chosenTier]?.description || 'Verification ID';
+    const reasonText = blueIdReason.trim() || `Requesting ${tierLabel}`;
+    const nowMs = Date.now();
     try {
-      await setDoc(doc(db, 'blueStatusRequests', user._id), {
-        userId: user._id,
-        username: user.username || '',
-        phone: user.phone || '',
-        avatar: user.avatar || '',
-        reason: reasonText,
-        status: 'pending',
-        appliedAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      await updateDoc(doc(db, 'users', user._id), {
-        blueIdStatus: 'pending',
-        blueIdReason: reasonText,
-        blueIdAppliedAt: serverTimestamp(),
-        blueIdApplicantName: user.username || '',
-        blueIdApplicantPhone: user.phone || '',
-        isPremium: false
-      });
-    } catch (err) {
-      console.error('Blue ID application error:', err);
-      if (err?.code === 'permission-denied') {
-        setBlueIdError('Firestore permission denied for blueStatusRequests. Publish the updated firestore.rules in Firebase Console.');
-      } else {
-        setBlueIdError('Failed to submit application. Please try again.');
+      await setDoc(
+        doc(db, 'users', user._id),
+        {
+          blueIdStatus: 'pending',
+          verificationBadge: 'none',
+          requestedVerificationBadge: chosenTier,
+          blueIdReason: reasonText,
+          blueIdAppliedAt: serverTimestamp(),
+          blueIdApplicantName: user.username || '',
+          blueIdApplicantPhone: user.phone || '',
+          adminOverrideAppliedAtMs: nowMs,
+          isPremium: false
+        },
+        { merge: true }
+      );
+      try {
+        await setDoc(doc(db, 'blueStatusRequests', user._id), {
+          userId: user._id,
+          username: user.username || '',
+          phone: user.phone || '',
+          avatar: user.avatar || '',
+          requestedBadge: chosenTier,
+          reason: reasonText,
+          status: 'pending',
+          appliedAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } catch {
+        // Admin panel reads pending requests directly from users collection
       }
+    } catch (err) {
+      console.error('Verification application error:', err);
+      setBlueIdError('Failed to submit application. Please try again.');
     } finally {
       setBlueIdSubmitting(false);
     }
@@ -186,7 +201,9 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
       await deleteDoc(doc(db, 'blueStatusRequests', user._id)).catch(() => {});
       await updateDoc(doc(db, 'users', user._id), {
         blueIdStatus: 'none',
-        blueIdReason: ''
+        requestedVerificationBadge: '',
+        blueIdReason: '',
+        adminOverrideAppliedAtMs: Date.now()
       });
       setBlueIdReason('');
     } catch (err) {
@@ -756,6 +773,44 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       </button>
                     ))}
                   </div>
+                  {pendingQuickTheme && (
+                    <div className="p-3 rounded-2xl bg-neo-surface border border-neo-border space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-neo-text truncate">
+                          Apply {pendingQuickTheme.name}:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPendingQuickTheme(null)}
+                          className="text-neo-text-dim hover:text-neo-text"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'full', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-primary text-black text-[10px] font-black uppercase tracking-wider"
+                        >
+                          Full Theme
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'colors', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-bg border border-neo-border text-neo-text text-[10px] font-black uppercase tracking-wider hover:border-neo-primary/60"
+                        >
+                          Only Colours
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Hide Me From Find New */}
@@ -803,6 +858,44 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       </button>
                     ))}
                   </div>
+                  {pendingQuickTheme && (
+                    <div className="p-3 rounded-2xl bg-neo-surface border border-neo-border space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-neo-text truncate">
+                          Apply {pendingQuickTheme.name}:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPendingQuickTheme(null)}
+                          className="text-neo-text-dim hover:text-neo-text"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'full', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-primary text-black text-[10px] font-black uppercase tracking-wider"
+                        >
+                          Full Theme
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'colors', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-bg border border-neo-border text-neo-text text-[10px] font-black uppercase tracking-wider hover:border-neo-primary/60"
+                        >
+                          Only Colours
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1080,20 +1173,19 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     </button>
                   </div>
                   <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar snap-x touch-pan-x">
-                    {themes
+                    {allThemes
                       .filter((theme) => theme.category !== 'avengers' && theme.category !== 'classic')
                       .map((theme) => (
                       <button
                         key={theme.id}
                         type="button"
-                        onClick={() =>
-                          updateSettings({
-                            defaultTheme: theme.id,
-                            ...(theme.bgImage || (theme.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
-                              ? { chatWallpaper: 'auto' }
-                              : {})
-                          })
-                        }
+                        onClick={() => {
+                          if (theme.bgImage) {
+                            setPendingQuickTheme(theme);
+                          } else {
+                            updateSettings(getThemeSettingsPatch(theme.id, 'colors', allThemes));
+                          }
+                        }}
                         className={`relative flex-shrink-0 w-24 aspect-[2/3] rounded-2xl overflow-hidden border-2 transition-all snap-start ${
                           (user?.defaultTheme || 'default') === theme.id ? 'border-neo-primary scale-105' : 'border-neo-border'
                         }`}
@@ -1130,6 +1222,44 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       </button>
                     ))}
                   </div>
+                  {pendingQuickTheme && (
+                    <div className="p-3 rounded-2xl bg-neo-surface border border-neo-border space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-neo-text truncate">
+                          Apply {pendingQuickTheme.name}:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPendingQuickTheme(null)}
+                          className="text-neo-text-dim hover:text-neo-text"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'full', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-primary text-black text-[10px] font-black uppercase tracking-wider"
+                        >
+                          Full Theme
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings(getThemeSettingsPatch(pendingQuickTheme.id, 'colors', allThemes));
+                            setPendingQuickTheme(null);
+                          }}
+                          className="py-2 px-2.5 rounded-xl bg-neo-bg border border-neo-border text-neo-text text-[10px] font-black uppercase tracking-wider hover:border-neo-primary/60"
+                        >
+                          Only Colours
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="h-px bg-neo-border" />
@@ -1240,7 +1370,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   <div className="min-w-0 flex-1">
                     <div className="inline-flex items-center gap-1.5 bg-white px-2.5 py-0.5 rounded-lg shadow-sm max-w-full">
                       <span className="font-bold text-sm text-black truncate">{user?.username || 'Cosmify User'}</span>
-                      <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                      <VerificationBadge user={user} badgeType={verificationMeta?.type || 'blue'} size={14} />
                     </div>
                     <p className="text-[11px] text-neo-text-dim mt-1 truncate">ID: {user?.phone || 'N/A'}</p>
                   </div>
@@ -1257,7 +1387,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     </div>
                   </div>
                   <p className="text-xs text-neo-text leading-relaxed">
-                    Your verified Blue ID badge is now visible next to your name across Chats, Find People, Orbit, and Contact Info.
+                    Your verified Blue ID badge is now visible next to your name across Chats, Find People, World Chat, and Contact Info.
                   </p>
                 </div>
               )}
@@ -1273,7 +1403,11 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   </div>
                   <div className="p-3.5 rounded-2xl bg-neo-bg/80 border border-neo-border space-y-1.5 text-xs">
                     <p className="text-neo-text-dim">
-                      <span className="font-bold text-neo-text">Reason:</span> {user?.blueIdReason || 'Requesting Blue ID verification'}
+                      <span className="font-bold text-neo-text">Requested Badge:</span>{' '}
+                      {VERIFICATION_BADGES[user?.requestedVerificationBadge]?.description || 'Blue Verification (Users)'}
+                    </p>
+                    <p className="text-neo-text-dim">
+                      <span className="font-bold text-neo-text">Reason:</span> {user?.blueIdReason || 'Requesting verification'}
                     </p>
                     <p className="text-neo-text-dim">
                       <span className="font-bold text-neo-text">Submitted:</span>{' '}
@@ -1315,11 +1449,38 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                 <div className="p-6 rounded-3xl bg-neo-surface/60 border border-neo-border space-y-4">
                   <div>
                     <h3 className="text-sm font-black uppercase tracking-wider text-neo-text">
-                      {blueIdStatus === 'rejected' ? 'Re-Apply for Blue ID' : 'Apply for Blue ID'}
+                      {blueIdStatus === 'rejected' ? 'Re-Apply for Verification' : 'Apply for Verification ID'}
                     </h3>
                     <p className="text-xs text-neo-text-dim mt-1 leading-relaxed">
-                      Submit a verification request for the blue checkmark &amp; white-pill name badge. Applications stay Pending until manually agreed in the backend.
+                      Choose Blue (Users), Red (Celebs / Popular), or Green (Special Persons). Applications stay Pending until approved by ID 606 or 1234567890.
                     </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase tracking-[0.2em] text-neo-text-dim">
+                      Choose Badge Type
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'blue', label: '🔵 Blue', sub: 'Users' },
+                        { id: 'red', label: '🔴 Red', sub: 'Celeb / VIP' },
+                        { id: 'green', label: '🟢 Green', sub: 'Special' }
+                      ].map((tier) => (
+                        <button
+                          key={tier.id}
+                          type="button"
+                          onClick={() => setRequestedBadgeTier(tier.id)}
+                          className={`p-2.5 rounded-2xl border text-center transition-all ${
+                            requestedBadgeTier === tier.id
+                              ? 'bg-neo-primary text-black border-neo-primary shadow'
+                              : 'bg-neo-bg border-neo-border text-neo-text hover:border-neo-primary/50'
+                          }`}
+                        >
+                          <p className="text-xs font-black">{tier.label}</p>
+                          <p className="text-[9px] font-bold opacity-80">{tier.sub}</p>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -1378,7 +1539,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                         <h3 className="text-[10px] text-neo-text-dim font-black tracking-[0.3em] uppercase">Cosmify Identity</h3>
                         <div className="flex items-center gap-3">
                           <span className="text-2xl font-black text-neo-text italic tracking-tighter">{user?.phone}</span>
-                          {isBlueVerified && <CheckCircle2 size={20} className="text-blue-500" />}
+                          {isBlueVerified && <VerificationBadge user={user} size={20} />}
                         </div>
                       </div>
                     </div>
@@ -1386,8 +1547,8 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     <div className="flex items-center justify-between gap-3 p-4 bg-neo-bg/80 rounded-2xl border border-neo-border shadow-lg overflow-hidden relative">
                       <div className="flex flex-col relative z-10">
                         <span className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] mb-1">Protocol Type</span>
-                        <span className={`text-[13px] font-black uppercase italic tracking-wider ${isBlueVerified ? 'text-blue-400' : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
-                          {isBlueVerified ? 'BLUE NAME IDENTITY' : blueIdStatus === 'pending' ? 'BLUE ID PENDING' : 'STANDARD FREQUENCY'}
+                        <span className={`text-[13px] font-black uppercase italic tracking-wider ${verificationMeta ? verificationMeta.iconClass.split(' ')[0] : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
+                          {verificationMeta ? verificationMeta.description.toUpperCase() : blueIdStatus === 'pending' ? 'BLUE ID PENDING' : 'STANDARD FREQUENCY'}
                         </span>
                       </div>
                       <button
@@ -1463,14 +1624,8 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
         isOpen={isThemeModalOpen}
         onClose={() => setIsThemeModalOpen(false)}
         currentTheme={user?.defaultTheme || 'default'}
-        onSelectTheme={(id) => {
-          const picked = themes.find((t) => t.id === id);
-          updateSettings({
-            defaultTheme: id,
-            ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
-              ? { chatWallpaper: 'auto' }
-              : {})
-          });
+        onSelectTheme={(id, mode = 'full') => {
+          updateSettings(getThemeSettingsPatch(id, mode, allThemes));
           setIsThemeModalOpen(false);
         }}
       />

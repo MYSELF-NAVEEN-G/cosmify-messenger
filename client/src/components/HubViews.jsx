@@ -27,7 +27,6 @@ import {
   Search,
   UserSearch,
   Phone,
-  CheckCircle2,
   Copy,
   Check,
   X,
@@ -46,6 +45,7 @@ import { ARCADE_GAMES, createGamePayload } from '../utils/games';
 import { BLOCKED_AVATAR_URL, getChatBlockState, hasBlueId } from '../utils/chatActions';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
+import VerificationBadge from './VerificationBadge';
 
 export const FindPeopleHub = ({ onSwitchToChat }) => {
   const { user, chats, setSelectedChat, updateSettings } = useChat();
@@ -359,7 +359,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <h4 className="font-bold text-sm text-neo-text truncate">{u.username}</h4>
-                      {hasBlueId(u) && <CheckCircle2 size={13} className="text-blue-500 flex-shrink-0" />}
+                      {hasBlueId(u) && <VerificationBadge user={u} size={13} />}
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] text-neo-text-dim font-bold">
                       <Phone size={10} /> {isHardBlockedByOther ? 'Hidden' : u.phone}
@@ -647,7 +647,7 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
                           <span className="text-xs font-bold text-neo-text truncate">
                             {u.username || 'Cosmify User'}
                           </span>
-                          {hasBlueId(u) && <CheckCircle2 size={12} className="text-blue-500 flex-shrink-0" />}
+                          {hasBlueId(u) && <VerificationBadge user={u} size={12} />}
                           {u.mood && (
                             <span className="px-1.5 py-0.5 rounded-full bg-neo-primary/15 text-neo-primary text-[9px] font-bold truncate max-w-[90px]">
                               {u.mood}

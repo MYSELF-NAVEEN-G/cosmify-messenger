@@ -6,9 +6,11 @@ import SplashScreen from './components/SplashScreen';
 import CallModal from './components/CallModal';
 import { useChat } from './context/ChatContext';
 import { isFirebaseConfigured } from './firebase';
+import { getAccountBanState, isSuperAdmin } from './utils/worldModeration';
+import { Ban, LogOut, Clock } from 'lucide-react';
 
 const App = () => {
-  const { user, loading } = useChat();
+  const { user, loading, logout } = useChat();
 
   if (!isFirebaseConfigured) {
     return (
@@ -30,6 +32,40 @@ const App = () => {
   }
 
   if (loading) return <SplashScreen />;
+
+  const accountBan = user && !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+  if (accountBan.banned) {
+    return (
+      <div className="h-[100dvh] w-full bg-[#070a14] text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#11172a] border border-rose-500/40 rounded-3xl p-7 space-y-5 shadow-2xl text-center">
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/50 text-rose-400 flex items-center justify-center mx-auto">
+            <Ban size={32} />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-black uppercase tracking-wider text-rose-400">
+              {accountBan.type === 'temporary' ? 'Account Temporarily Suspended' : 'Account Permanently Banned'}
+            </h1>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {accountBan.reason || 'Your Cosmify account was suspended by Admin (ID 606 / 1234567890).'}
+            </p>
+          </div>
+          {accountBan.type === 'temporary' && accountBan.expiresAtMs && (
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 text-xs font-bold">
+              <Clock size={14} />
+              <span>Unlocks: {new Date(accountBan.expiresAtMs).toLocaleString()}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg transition-colors"
+          >
+            <LogOut size={15} /> Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-[100dvh] w-full bg-neo-bg text-neo-text overflow-hidden relative selection:bg-neo-primary/30">

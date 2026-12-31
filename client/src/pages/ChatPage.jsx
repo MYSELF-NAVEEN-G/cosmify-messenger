@@ -3,36 +3,46 @@ import ChatList from '../components/ChatList';
 import ChatBox from '../components/ChatBox';
 import SettingsDrawer from '../components/SettingsDrawer';
 import ThemeSelector from '../components/ThemeSelector';
-import { OrbitHub, ArcadeHub, FindPeopleHub } from '../components/HubViews';
+import { ArcadeHub, FindPeopleHub } from '../components/HubViews';
+import WorldChatHub from '../components/WorldChatHub';
+import AdminControlHub from '../components/AdminControlHub';
 import { useChat } from '../context/ChatContext';
-import { themes } from '../utils/themes';
+import { themes, getThemeSettingsPatch } from '../utils/themes';
+import { getBlueIdStatus, getVerificationBadge } from '../utils/chatActions';
+import { isSuperAdmin } from '../utils/worldModeration';
 import {
   Settings,
   UserPlus,
   X,
   Palette,
   MessageSquare,
-  Compass,
+  Globe,
   Gamepad2,
-  UserSearch
+  UserSearch,
+  Shield
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '../components/Logo';
 import CreateGroupDrawer from '../components/CreateGroupDrawer';
 
 const ChatPage = () => {
-  const { selectedChat, setSelectedChat, chats, notification, dismissNotification, user, updateSettings } = useChat();
-  const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'find' | 'orbit' | 'arcade'
+  const { selectedChat, setSelectedChat, chats, notification, dismissNotification, user, updateSettings, allThemes = themes, allUsers = [], bannedWorldUsers = [] } = useChat();
+  const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'find' | 'world' | 'arcade' | 'admin'
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showQuickThemes, setShowQuickThemes] = useState(false);
 
+  const pendingRequestCount = useMemo(
+    () => allUsers.filter((u) => getVerificationBadge(u) === 'none' && getBlueIdStatus(u) === 'pending').length,
+    [allUsers]
+  );
+
   const activeThemeId = selectedChat?.theme || user?.defaultTheme || 'default';
   const activeThemeObj = useMemo(
-    () => themes.find((t) => t.id === activeThemeId),
-    [activeThemeId]
+    () => allThemes.find((t) => t.id === activeThemeId),
+    [activeThemeId, allThemes]
   );
-  const sidebarBgImage = user?.chatWallpaper !== 'none' ? activeThemeObj?.bgImage : '';
+  const sidebarBgImage = (!user?.chatWallpaper || user?.chatWallpaper === 'auto') ? activeThemeObj?.bgImage : '';
 
   const unreadChatCount = useMemo(
     () => chats.filter((c) => (c.unreadCounts?.[user?._id] || 0) > 0).length,
@@ -55,9 +65,9 @@ const ChatPage = () => {
       pillColor: 'bg-amber-500 shadow-amber-500/35'
     },
     {
-      id: 'orbit',
-      label: 'Orbit',
-      icon: Compass,
+      id: 'world',
+      label: 'World',
+      icon: Globe,
       badge: 0,
       pillColor: 'bg-emerald-500 shadow-emerald-500/35'
     },
@@ -67,16 +77,29 @@ const ChatPage = () => {
       icon: Gamepad2,
       badge: 0,
       pillColor: 'bg-rose-500 shadow-rose-500/35'
-    }
+    },
+    ...(isSuperAdmin(user)
+      ? [
+          {
+            id: 'admin',
+            label: '606',
+            icon: Shield,
+            badge: bannedWorldUsers.length + pendingRequestCount,
+            pillColor: 'bg-amber-500 shadow-amber-500/35'
+          }
+        ]
+      : [])
   ];
 
   const tabTitle =
     activeTab === 'find'
       ? 'Find People'
-      : activeTab === 'orbit'
-      ? 'Orbit Radar'
+      : activeTab === 'world'
+      ? 'World Chat'
       : activeTab === 'arcade'
       ? 'Arcade Lounge'
+      : activeTab === 'admin'
+      ? '606 Control'
       : 'Cosmify';
 
   return (
@@ -150,16 +173,18 @@ const ChatPage = () => {
         </div>
 
         <div className="flex flex-col items-center gap-3 w-full px-2">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
-            onClick={() => setShowCreateGroup(true)}
-            title="Create Group"
-            className="w-11 h-11 rounded-2xl flex items-center justify-center text-cyan-400 hover:bg-cyan-500/15 border border-transparent hover:border-cyan-400/35 transition-colors"
-          >
-            <UserPlus size={19} />
-          </motion.button>
+          {!user?.groupChatBanned && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => setShowCreateGroup(true)}
+              title="Create Group"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-cyan-400 hover:bg-cyan-500/15 border border-transparent hover:border-cyan-400/35 transition-colors"
+            >
+              <UserPlus size={19} />
+            </motion.button>
+          )}
           <motion.button
             type="button"
             whileHover={{ scale: 1.08 }}
@@ -202,10 +227,12 @@ const ChatPage = () => {
               <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-neo-text-dim mt-0.5">
                 {activeTab === 'find'
                   ? 'Directory & Chat Search'
-                  : activeTab === 'orbit'
-                  ? 'Stories & Live Vibes'
+                  : activeTab === 'world'
+                  ? 'Global Public Room · AI Shielded'
                   : activeTab === 'arcade'
                   ? '9 Live Multiplayer Games'
+                  : activeTab === 'admin'
+                  ? 'ID 606 & 1234567890 Admin'
                   : 'Spatial Messenger'}
               </span>
             </div>
@@ -222,16 +249,18 @@ const ChatPage = () => {
             >
               <Palette size={19} />
             </motion.button>
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.9 }}
-              className="neo-btn-icon hover:!text-neo-cyan"
-              title="New Group"
-              onClick={() => setShowCreateGroup(true)}
-            >
-              <UserPlus size={19} />
-            </motion.button>
+            {!user?.groupChatBanned && (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.9 }}
+                className="neo-btn-icon hover:!text-neo-cyan"
+                title="New Group"
+                onClick={() => setShowCreateGroup(true)}
+              >
+                <UserPlus size={19} />
+              </motion.button>
+            )}
             <motion.button
               type="button"
               whileHover={{ scale: 1.08, rotate: 30 }}
@@ -262,10 +291,12 @@ const ChatPage = () => {
             >
               {activeTab === 'find' ? (
                 <FindPeopleHub onSwitchToChat={() => setActiveTab('chats')} />
-              ) : activeTab === 'orbit' ? (
-                <OrbitHub onSwitchToChat={() => setActiveTab('chats')} />
+              ) : activeTab === 'world' ? (
+                <WorldChatHub onSwitchToChat={() => setActiveTab('chats')} />
               ) : activeTab === 'arcade' ? (
                 <ArcadeHub onSwitchToChat={() => setActiveTab('chats')} />
+              ) : activeTab === 'admin' && isSuperAdmin(user) ? (
+                <AdminControlHub onSwitchToChat={() => setActiveTab('chats')} />
               ) : (
                 <ChatList onOpenFindPeople={() => setActiveTab('find')} />
               )}
@@ -319,14 +350,8 @@ const ChatPage = () => {
         isOpen={showQuickThemes}
         onClose={() => setShowQuickThemes(false)}
         currentTheme={user?.defaultTheme || 'default'}
-        onSelectTheme={(id) => {
-          const picked = themes.find((t) => t.id === id);
-          updateSettings({
-            defaultTheme: id,
-            ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
-              ? { chatWallpaper: 'auto' }
-              : {})
-          });
+        onSelectTheme={(id, mode = 'full') => {
+          updateSettings(getThemeSettingsPatch(id, mode, allThemes));
           setShowQuickThemes(false);
         }}
       />

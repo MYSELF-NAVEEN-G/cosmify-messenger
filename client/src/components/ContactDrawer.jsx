@@ -1,8 +1,9 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, User, Phone, Info, CheckCircle2, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
+import { ArrowLeft, User, Phone, Info, UserX, ShieldOff, Trash2, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 
 import { BLOCKED_AVATAR_URL, hasBlueId } from '../utils/chatActions';
+import VerificationBadge from './VerificationBadge';
 
 const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails = false, onToggleBlock, onClearChat, onDeleteChat }) => {
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -74,10 +75,8 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 px-4 py-1.5 rounded-full"
                   >
-                    <CheckCircle2 size={14} className="text-blue-500" />
-                    <span className="text-[10px] font-black text-blue-500 uppercase tracking-widest">Verified User</span>
+                    <VerificationBadge user={contact} showLabel size={14} />
                   </motion.div>
                 )}
               </div>

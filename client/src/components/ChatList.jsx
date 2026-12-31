@@ -18,7 +18,6 @@ import {
   CheckCheck,
   Check,
   Clock,
-  CheckCircle2,
   Users,
   Copy,
   MessageSquarePlus,
@@ -37,6 +36,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
+import VerificationBadge from './VerificationBadge';
 import {
   toggleUserBlock,
   toggleChatArrayPreference,
@@ -652,7 +652,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                             <h4 className="font-bold text-[13px] text-black truncate max-w-[130px]">
                               {chat.isGroup ? chat.groupName : (other?.username || (isHardBlockedByOther ? 'Cosmify User' : other?.phone))}
                             </h4>
-                            <CheckCircle2 size={13} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                            <VerificationBadge user={other} size={13} />
                           </div>
                         ) : (
                           <h4 className={`font-semibold text-[14px] md:text-[15px] truncate transition-colors flex items-center gap-1.5 ${isSelected || unreadCount > 0 ? 'text-neo-text' : 'text-neo-text/90'}`}>

@@ -1,8 +1,20 @@
-import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { auth, db, isFirebaseConfigured } from '../firebase';
 import { onAuthStateChanged, signOut, getRedirectResult } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, serverTimestamp, collection, query, orderBy, limit } from 'firebase/firestore';
-import { playNotificationChime } from '../utils/themes';
+import { doc, onSnapshot, setDoc, deleteDoc, deleteField, serverTimestamp, collection, query, orderBy, limit } from 'firebase/firestore';
+import {
+  themes,
+  playNotificationChime,
+  normalizeCommunityTheme,
+  applyThemeCssVariables
+} from '../utils/themes';
+import {
+  WORLD_CHAT_CONVERSATION_ID,
+  WORLD_CHAT_MAX_WARNINGS,
+  ADMIN_MOD_ID,
+  isModerator606,
+  isSuperAdmin
+} from '../utils/worldModeration';
 import { showSystemNotification } from '../utils/notifications';
 import { getBlueIdStatus } from '../utils/chatActions';
 
@@ -16,6 +28,13 @@ export const ChatProvider = ({ children }) => {
   const [loading, setLoading] = useState(isFirebaseConfigured);
   const [selectedChat, setSelectedChat] = useState(null);
   const [chats, setChats] = useState([]);
+  const [communityThemes, setCommunityThemes] = useState([]);
+  const [allUsers, setAllUsers] = useState([]);
+  const [adminOverridesMap, setAdminOverridesMap] = useState({});
+  const [bannedWorldUserIds, setBannedWorldUserIds] = useState(() => new Set());
+  const [bannedWorldUsers, setBannedWorldUsers] = useState([]);
+  const [worldUnblockedMap, setWorldUnblockedMap] = useState({});
+  const [mod606User, setMod606User] = useState(null);
   const [notification, setNotification] = useState([]);
   const [authError, setAuthError] = useState('');
 
@@ -257,6 +276,7 @@ export const ChatProvider = ({ children }) => {
         }
 
         const msg = change.doc.data();
+        if (msg.conversationId === WORLD_CHAT_CONVERSATION_ID) return;
         const chat = chatsRef.current.find((c) => c._id === msg.conversationId);
         if (!chat) return;
 
@@ -378,7 +398,194 @@ export const ChatProvider = ({ children }) => {
     };
   }, [chats]);
 
-  // Theme application: Apply theme class to document.body
+  // Subscribe to all Cosmify users, community themes, World Chat bans & 606/1234567890 admin overrides
+  useEffect(() => {
+    if (!user?._id || !db) {
+      setCommunityThemes([]);
+      setAllUsers([]);
+      setAdminOverridesMap({});
+      setBannedWorldUserIds(new Set());
+      setBannedWorldUsers([]);
+      setWorldUnblockedMap({});
+      setMod606User(null);
+      return;
+    }
+
+    const unsubCommunity = onSnapshot(
+      collection(db, 'users'),
+      (snap) => {
+        const list = [];
+        const allUserDocs = [];
+        const unblockedMap = {};
+        const mergedOverrides = {};
+        let found606 = null;
+
+        snap.forEach((docSnap) => {
+          const data = docSnap.data();
+          allUserDocs.push({ id: docSnap.id, data });
+
+          if (isModerator606(data)) {
+            if (!found606 || String(data.phone || '').trim() === ADMIN_MOD_ID) {
+              found606 = { _id: docSnap.id, ...data };
+            }
+            const map = data.worldChatUnblockedIds;
+            if (map && typeof map === 'object') {
+              Object.entries(map).forEach(([uid, ts]) => {
+                const num = Number(ts || 0);
+                if (num > (unblockedMap[uid] || 0)) {
+                  unblockedMap[uid] = num;
+                }
+              });
+            }
+            const overrides = data.adminOverrides;
+            if (overrides && typeof overrides === 'object') {
+              Object.entries(overrides).forEach(([uid, ov]) => {
+                if (!ov || typeof ov !== 'object') return;
+                const ts = Number(ov.updatedAtMs || 0);
+                if (!mergedOverrides[uid] || ts >= Number(mergedOverrides[uid].updatedAtMs || 0)) {
+                  mergedOverrides[uid] = ov;
+                }
+              });
+            }
+          }
+
+          if (!data?.publishedTheme) return;
+          const normalized = normalizeCommunityTheme(
+            docSnap.id,
+            data.username || data.publishedTheme.creatorName,
+            data.publishedTheme
+          );
+          if (normalized) list.push(normalized);
+        });
+
+        const bannedSet = new Set();
+        const bannedList = [];
+        const effectiveUsers = [];
+
+        allUserDocs.forEach(({ id, data }) => {
+          const ov = mergedOverrides[id];
+          const useOverride = ov && Number(ov.updatedAtMs || 0) >= Number(data?.adminOverrideAppliedAtMs || 0);
+          const merged = useOverride ? { ...data, ...ov } : { ...data };
+
+          // Clear expired temporary ban automatically in derived directory view
+          if (
+            merged.accountBan?.type === 'temporary' &&
+            Number(merged.accountBan.expiresAtMs || 0) <= Date.now()
+          ) {
+            merged.accountBan = null;
+            merged.isBanned = false;
+          }
+
+          effectiveUsers.push({ _id: id, ...merged });
+
+          const banned = Boolean(merged?.worldChatBanned);
+          const bannedAtMs = Number(merged?.worldChatBannedAtMs || 0);
+          const unblockedAtMs = Number(unblockedMap[id] || 0);
+          const overrideClearedWorld = useOverride && ov.worldChatBanned === false;
+          const isStillBanned = banned && !(unblockedAtMs > bannedAtMs) && !overrideClearedWorld;
+          if (isStillBanned) {
+            bannedSet.add(id);
+            bannedList.push({
+              _id: id,
+              username: merged.username || 'Cosmify User',
+              avatar: merged.avatar || '',
+              warnings: Number(merged.worldChatWarnings || 0),
+              banReason: merged.worldChatBanReason || 'Policy violation',
+              warningLog: Array.isArray(merged.worldChatWarningLog) ? merged.worldChatWarningLog : [],
+              bannedAtMs
+            });
+          }
+        });
+
+        list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+        bannedList.sort((a, b) => (b.bannedAtMs || 0) - (a.bannedAtMs || 0));
+        effectiveUsers.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
+
+        setCommunityThemes(list);
+        setAllUsers(effectiveUsers);
+        setAdminOverridesMap(mergedOverrides);
+        setBannedWorldUserIds(bannedSet);
+        setBannedWorldUsers(bannedList);
+        setWorldUnblockedMap(unblockedMap);
+        setMod606User(found606);
+      },
+      (err) => {
+        console.warn('Users directory listener error:', err?.message || err);
+      }
+    );
+
+    return () => unsubCommunity();
+  }, [user?._id]);
+
+  const allUsersMap = useMemo(
+    () => new Map(allUsers.map((u) => [u._id, u])),
+    [allUsers]
+  );
+
+  // Self-sync user profile if ID 606 approved World Chat unblock or 606/1234567890 applied an admin override
+  useEffect(() => {
+    if (!user?._id || !db) return;
+
+    const patch = {};
+    const approvedAt = Number(worldUnblockedMap[user._id] || 0);
+    const bannedAt = Number(user?.worldChatBannedAtMs || 0);
+    if (user?.worldChatBanned && approvedAt > bannedAt) {
+      patch.worldChatBanned = false;
+      patch.worldChatWarnings = 0;
+      patch.worldChatBanReason = '';
+      patch.worldChatWarningLog = [];
+      patch.worldChatUnblockedAtMs = approvedAt;
+    }
+
+    const ov = adminOverridesMap[user._id];
+    const ovTs = Number(ov?.updatedAtMs || 0);
+    const appliedTs = Number(user?.adminOverrideAppliedAtMs || 0);
+    if (ov && ovTs > appliedTs) {
+      if ('verificationBadge' in ov) patch.verificationBadge = ov.verificationBadge;
+      if ('requestedVerificationBadge' in ov) patch.requestedVerificationBadge = ov.requestedVerificationBadge;
+      if ('blueIdStatus' in ov) patch.blueIdStatus = ov.blueIdStatus;
+      if ('isPremium' in ov) patch.isPremium = ov.isPremium;
+      if ('accountBan' in ov) patch.accountBan = ov.accountBan;
+      if ('isBanned' in ov) patch.isBanned = ov.isBanned;
+      if ('groupChatBanned' in ov) patch.groupChatBanned = ov.groupChatBanned;
+      if ('worldChatBanned' in ov) patch.worldChatBanned = ov.worldChatBanned;
+      if ('worldChatWarnings' in ov) patch.worldChatWarnings = ov.worldChatWarnings;
+      patch.adminOverrideAppliedAtMs = ovTs;
+    }
+
+    if (
+      user?.accountBan?.type === 'temporary' &&
+      Number(user.accountBan.expiresAtMs || 0) <= Date.now()
+    ) {
+      patch.accountBan = null;
+      patch.isBanned = false;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+      setDoc(doc(db, 'users', user._id), patch, { merge: true }).catch(() => {});
+    }
+  }, [
+    user?._id,
+    user?.worldChatBanned,
+    user?.worldChatBannedAtMs,
+    user?.adminOverrideAppliedAtMs,
+    user?.accountBan,
+    worldUnblockedMap,
+    adminOverridesMap
+  ]);
+
+  const allThemes = useMemo(
+    () => [...communityThemes, ...themes],
+    [communityThemes]
+  );
+
+  const myCommunityTheme = useMemo(
+    () => communityThemes.find((t) => t.creatorId === user?._id) || null,
+    [communityThemes, user?._id]
+  );
+
+  // Theme application: Apply theme class & dynamic CSS variables for community themes
   useEffect(() => {
     const activeThemeId = selectedChat?.theme || user?.defaultTheme || 'default';
     const themeClass = `theme-${activeThemeId}`;
@@ -389,7 +596,9 @@ export const ChatProvider = ({ children }) => {
     });
 
     document.body.classList.add(themeClass);
-  }, [selectedChat?.theme, user?.defaultTheme, user?._id]);
+    const activeCommunity = communityThemes.find((t) => t.id === activeThemeId);
+    applyThemeCssVariables(activeCommunity || null);
+  }, [selectedChat?.theme, user?.defaultTheme, user?._id, communityThemes]);
 
   // Presence logic: Update online/offline status & lastSeen
   useEffect(() => {
@@ -458,6 +667,252 @@ export const ChatProvider = ({ children }) => {
     }
   }, [user?._id]);
 
+  const publishCommunityTheme = useCallback(async (draft, { applyImmediately = true } = {}) => {
+    if (!user?._id || !db) {
+      throw new Error('Please sign in to publish a theme.');
+    }
+    const cleanName = String(draft?.name || '').trim().slice(0, 30);
+    if (!cleanName) {
+      throw new Error('Theme name is required.');
+    }
+
+    const payload = {
+      name: cleanName,
+      tagline: String(draft?.tagline || '').trim().slice(0, 50) || `Custom Palette · by ${user.username || 'Creator'}`,
+      creatorName: user.username || 'Cosmify Creator',
+      type: draft?.type === 'light' ? 'light' : 'dark',
+      bg: draft?.bg || '#070a14',
+      surface: draft?.surface || '#0f1629',
+      primary: draft?.primary || '#00e5ff',
+      secondary: draft?.secondary || '#a855f7',
+      msgOwn: draft?.msgOwn || '#1d4ed8',
+      msgOther: draft?.msgOther || '#161f3b',
+      text: draft?.text || (draft?.type === 'light' ? '#0f172a' : '#f8fafc'),
+      bgImage: draft?.bgImage || '',
+      updatedAtMs: Date.now()
+    };
+
+    const communityId = `community_${user._id}`;
+    const userPatch = {
+      publishedTheme: payload,
+      ...(applyImmediately
+        ? { defaultTheme: communityId, chatWallpaper: payload.bgImage ? 'auto' : 'none' }
+        : {})
+    };
+
+    await setDoc(doc(db, 'users', user._id), userPatch, { merge: true });
+    setUser((prev) => (prev ? { ...prev, ...userPatch } : prev));
+
+    try {
+      await setDoc(doc(db, 'communityThemes', user._id), { ...payload, creatorId: user._id }, { merge: true });
+    } catch {
+      // Optional mirror collection when Firestore rules have not been re-deployed
+    }
+
+    return normalizeCommunityTheme(user._id, payload.creatorName, payload);
+  }, [user?._id, user?.username]);
+
+  const deleteCommunityTheme = useCallback(async () => {
+    if (!user?._id || !db) return;
+    const communityId = `community_${user._id}`;
+    const resetActive = user?.defaultTheme === communityId;
+
+    await setDoc(
+      doc(db, 'users', user._id),
+      {
+        publishedTheme: deleteField(),
+        ...(resetActive ? { defaultTheme: 'taylor-swift', chatWallpaper: 'auto' } : {})
+      },
+      { merge: true }
+    );
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      delete next.publishedTheme;
+      if (resetActive) {
+        next.defaultTheme = 'taylor-swift';
+        next.chatWallpaper = 'auto';
+      }
+      return next;
+    });
+
+    try {
+      await deleteDoc(doc(db, 'communityThemes', user._id));
+    } catch {
+      // Optional mirror collection cleanup
+    }
+  }, [user?._id, user?.defaultTheme]);
+
+  const acceptWorldChatRules = useCallback(async () => {
+    if (!user?._id || !db) return;
+    setUser((prev) => (prev ? { ...prev, worldChatRulesAccepted: true } : prev));
+    try {
+      await setDoc(doc(db, 'users', user._id), { worldChatRulesAccepted: true }, { merge: true });
+    } catch (err) {
+      console.error('Accept World Chat rules failed:', err);
+    }
+  }, [user?._id]);
+
+  const issueWorldChatViolation = useCallback(async (reason = 'Policy violation', category = 'bad_word', contentPreview = '') => {
+    if (!user?._id || !db) return { warnings: 0, banned: false };
+    const prevWarnings = Number(user?.worldChatWarnings || 0);
+    const nextWarnings = prevWarnings + 1;
+    const shouldBan = nextWarnings > WORLD_CHAT_MAX_WARNINGS;
+    const nowMs = Date.now();
+
+    const prevLog = Array.isArray(user?.worldChatWarningLog) ? user.worldChatWarningLog.slice(-4) : [];
+    const nextLog = [
+      ...prevLog,
+      {
+        reason: String(reason).slice(0, 120),
+        category,
+        preview: String(contentPreview || '').slice(0, 80),
+        atMs: nowMs
+      }
+    ];
+
+    const patch = {
+      worldChatWarnings: nextWarnings,
+      worldChatWarningLog: nextLog,
+      ...(shouldBan
+        ? {
+            worldChatBanned: true,
+            worldChatBanReason: String(reason).slice(0, 120),
+            worldChatBannedAtMs: nowMs,
+            worldChatBannedAt: serverTimestamp()
+          }
+        : {})
+    };
+
+    setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    try {
+      await setDoc(doc(db, 'users', user._id), patch, { merge: true });
+    } catch (err) {
+      console.error('Failed to record World Chat violation:', err);
+    }
+
+    return { warnings: nextWarnings, banned: shouldBan };
+  }, [user?._id, user?.worldChatWarnings, user?.worldChatWarningLog]);
+
+  const unblockWorldChatUser = useCallback(async (targetUserId) => {
+    if (!user?._id || !db) return;
+    if (!isModerator606(user)) {
+      throw new Error('Only Cosmify ID 606 has permission to unblock users.');
+    }
+    if (!targetUserId) return;
+
+    const nowMs = Date.now();
+    const nextUnblockedMap = {
+      ...(user?.worldChatUnblockedIds || {}),
+      [targetUserId]: nowMs
+    };
+
+    await setDoc(
+      doc(db, 'users', user._id),
+      { worldChatUnblockedIds: nextUnblockedMap },
+      { merge: true }
+    );
+    setUser((prev) => (prev ? { ...prev, worldChatUnblockedIds: nextUnblockedMap } : prev));
+
+    try {
+      await setDoc(
+        doc(db, 'users', targetUserId),
+        {
+          worldChatBanned: false,
+          worldChatWarnings: 0,
+          worldChatBanReason: '',
+          worldChatWarningLog: [],
+          worldChatUnblockedAtMs: nowMs
+        },
+        { merge: true }
+      );
+    } catch {
+      // Target profile will self-clear via worldChatUnblockedIds on next sync
+    }
+  }, [user]);
+
+  const adminApplyUserAction = useCallback(async (targetUserId, action = {}) => {
+    if (!user?._id || !db) return;
+    if (!isSuperAdmin(user)) {
+      throw new Error('Only Cosmify Admin IDs (606 or 1234567890) can perform admin actions.');
+    }
+    if (!targetUserId) return;
+
+    const nowMs = Date.now();
+    const existingOv = user?.adminOverrides?.[targetUserId] || adminOverridesMap[targetUserId] || {};
+    const fields = { ...existingOv, updatedAtMs: nowMs };
+
+    if (action.rejectVerificationRequest) {
+      fields.verificationBadge = 'none';
+      fields.blueIdStatus = 'rejected';
+      fields.isPremium = false;
+      fields.requestedVerificationBadge = '';
+    } else if ('verificationBadge' in action) {
+      const badge = ['blue', 'red', 'green'].includes(action.verificationBadge)
+        ? action.verificationBadge
+        : 'none';
+      fields.verificationBadge = badge;
+      fields.blueIdStatus = badge === 'none' ? 'none' : 'approved';
+      fields.isPremium = badge !== 'none';
+      if (badge !== 'none') {
+        fields.requestedVerificationBadge = '';
+      }
+    }
+
+    if ('accountBan' in action) {
+      fields.accountBan = action.accountBan;
+      fields.isBanned = Boolean(action.accountBan);
+      if (action.accountBan?.type === 'permanent') {
+        fields.worldChatBanned = true;
+        fields.worldChatBanReason = action.accountBan.reason || 'Banned by Cosmify Admin';
+      } else if (!action.accountBan) {
+        fields.worldChatBanned = false;
+        fields.worldChatWarnings = 0;
+      }
+    }
+
+    if ('groupChatBanned' in action) {
+      fields.groupChatBanned = Boolean(action.groupChatBanned);
+    }
+
+    if ('worldChatBanned' in action) {
+      fields.worldChatBanned = Boolean(action.worldChatBanned);
+      if (!action.worldChatBanned) {
+        fields.worldChatWarnings = 0;
+        fields.worldChatBanReason = '';
+      } else {
+        fields.worldChatBanReason = action.worldChatBanReason || 'Blocked by Cosmify Admin';
+        fields.worldChatBannedAtMs = nowMs;
+      }
+    }
+
+    const nextAdminOverrides = {
+      ...(user?.adminOverrides || {}),
+      [targetUserId]: fields
+    };
+
+    const adminDocPatch = { adminOverrides: nextAdminOverrides };
+    if ('worldChatBanned' in action && !action.worldChatBanned) {
+      adminDocPatch.worldChatUnblockedIds = {
+        ...(user?.worldChatUnblockedIds || {}),
+        [targetUserId]: nowMs
+      };
+    }
+
+    await setDoc(doc(db, 'users', user._id), adminDocPatch, { merge: true });
+    setUser((prev) => (prev ? { ...prev, ...adminDocPatch } : prev));
+
+    try {
+      await setDoc(
+        doc(db, 'users', targetUserId),
+        { ...fields, adminOverrideAppliedAtMs: nowMs },
+        { merge: true }
+      );
+    } catch {
+      // Target user profile will auto-sync via adminOverridesMap on next snapshot
+    }
+  }, [user, adminOverridesMap]);
+
   const logout = useCallback(async () => {
     try {
       if (user?._id && db) {
@@ -493,6 +948,20 @@ export const ChatProvider = ({ children }) => {
         setAuthError,
         refreshAuthUser,
         updateSettings,
+        communityThemes,
+        allThemes,
+        allUsers,
+        allUsersMap,
+        myCommunityTheme,
+        publishCommunityTheme,
+        deleteCommunityTheme,
+        bannedWorldUserIds,
+        bannedWorldUsers,
+        mod606User,
+        acceptWorldChatRules,
+        issueWorldChatViolation,
+        unblockWorldChatUser,
+        adminApplyUserAction,
         logout
       }}
     >

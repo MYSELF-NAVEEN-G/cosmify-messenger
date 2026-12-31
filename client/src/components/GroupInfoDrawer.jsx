@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, RotateCcw, Pencil, Check, Shield, ShieldOff,
-  UserMinus, UserPlus, X, Search, Crown, CheckCircle2, UserX, LogOut, Trash2
+  UserMinus, UserPlus, X, Search, Crown, UserX, LogOut, Trash2
 } from 'lucide-react';
 import { useChat } from '../context/ChatContext';
 import { db } from '../firebase';
@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { uploadImageWithFallback } from '../utils/mediaUpload';
 import { hasBlueId } from '../utils/chatActions';
+import VerificationBadge from './VerificationBadge';
 
 const GroupInfoDrawer = ({ isOpen, onClose }) => {
   const { selectedChat, user, chats, setSelectedChat } = useChat();
@@ -475,7 +476,7 @@ const GroupInfoDrawer = ({ isOpen, onClose }) => {
                           <span className="text-[8px] font-black text-red-500 uppercase tracking-tighter">Banned</span>
                         </span>
                       ) : hasBlueId(m) && (
-                        <CheckCircle2 size={12} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                        <VerificationBadge user={m} size={12} />
                       )}
                     </p>
                     <p className={`text-[10px] font-bold uppercase tracking-widest ${

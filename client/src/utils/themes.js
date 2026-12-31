@@ -659,6 +659,167 @@ export const themes = [
   }
 ];
 
+export const getThemeSettingsPatch = (themeId, mode = 'full', themeList = themes) => {
+  const picked = themeList.find((t) => t.id === themeId);
+  if (mode === 'colors' || !picked?.bgImage) {
+    return { defaultTheme: themeId, chatWallpaper: 'none' };
+  }
+  return {
+    defaultTheme: themeId,
+    ...(picked?.bgImage || picked?.category === 'anime' ? { chatWallpaper: 'auto' } : {})
+  };
+};
+
+export const starterColorPlates = [
+  {
+    id: 'cyber-cyan',
+    name: 'Cyber Cyan',
+    type: 'dark',
+    bg: '#070a14',
+    surface: '#0f1629',
+    primary: '#00e5ff',
+    secondary: '#a855f7',
+    msgOwn: '#1d4ed8',
+    msgOther: '#161f3b',
+    text: '#f1f5f9'
+  },
+  {
+    id: 'crimson-blaze',
+    name: 'Crimson Blaze',
+    type: 'dark',
+    bg: '#140609',
+    surface: '#230b11',
+    primary: '#ff2e63',
+    secondary: '#fb923c',
+    msgOwn: '#9f1239',
+    msgOther: '#271018',
+    text: '#fff1f2'
+  },
+  {
+    id: 'royal-gold',
+    name: 'Royal Gold',
+    type: 'dark',
+    bg: '#0d0b07',
+    surface: '#1b160d',
+    primary: '#facc15',
+    secondary: '#38bdf8',
+    msgOwn: '#854d0e',
+    msgOther: '#1f1a10',
+    text: '#fefce8'
+  },
+  {
+    id: 'emerald-matrix',
+    name: 'Emerald Matrix',
+    type: 'dark',
+    bg: '#041109',
+    surface: '#0a2113',
+    primary: '#10b981',
+    secondary: '#39ff14',
+    msgOwn: '#065f46',
+    msgOther: '#0e2919',
+    text: '#ecfdf5'
+  },
+  {
+    id: 'sakura-velvet',
+    name: 'Sakura Velvet',
+    type: 'dark',
+    bg: '#160916',
+    surface: '#261026',
+    primary: '#f472b6',
+    secondary: '#c084fc',
+    msgOwn: '#9d174d',
+    msgOther: '#2b132b',
+    text: '#fdf2f8'
+  },
+  {
+    id: 'cream-daylight',
+    name: 'Cream Daylight',
+    type: 'light',
+    bg: '#f5f0e6',
+    surface: '#ffffff',
+    primary: '#2563eb',
+    secondary: '#7c3aed',
+    msgOwn: '#dbeafe',
+    msgOther: '#ffffff',
+    text: '#0f172a'
+  }
+];
+
+export const normalizeCommunityTheme = (creatorId, creatorName, raw) => {
+  if (!raw || typeof raw !== 'object' || !raw.name) return null;
+  const type = raw.type === 'light' ? 'light' : 'dark';
+  const primary = raw.primary || '#00e5ff';
+  const secondary = raw.secondary || '#a855f7';
+  const bg = raw.bg || (type === 'light' ? '#f5f0e6' : '#070a14');
+  const surface = raw.surface || (type === 'light' ? '#ffffff' : '#0f1629');
+  const msgOwn = raw.msgOwn || '#1d4ed8';
+  const msgOther = raw.msgOther || surface;
+  const text = raw.text || (type === 'light' ? '#0f172a' : '#f8fafc');
+  const textDim = raw.textDim || (type === 'light' ? '#475569' : '#94a3b8');
+  const border = raw.border || (type === 'light' ? 'rgba(15, 23, 42, 0.14)' : `${primary}44`);
+
+  return {
+    id: `community_${creatorId}`,
+    creatorId,
+    creatorName: creatorName || raw.creatorName || 'Cosmify Creator',
+    isCommunity: true,
+    category: 'community',
+    name: String(raw.name).slice(0, 30),
+    tagline: String(raw.tagline || `Community Theme · by ${creatorName || 'Creator'}`).slice(0, 50),
+    type,
+    bg,
+    surface,
+    border,
+    primary,
+    secondary,
+    accent: secondary,
+    msgOwn,
+    msgOther,
+    text,
+    textDim,
+    bgImage: raw.bgImage || '',
+    updatedAtMs: raw.updatedAtMs || 0,
+    color: type === 'light' ? 'bg-slate-100' : 'bg-[#070a14]',
+    preview: `radial-gradient(circle at 22% 20%, ${primary}55, transparent 52%), radial-gradient(circle at 82% 80%, ${secondary}44, transparent 54%), linear-gradient(145deg, ${surface} 0%, ${bg} 100%)`
+  };
+};
+
+const CUSTOM_CSS_VARS = [
+  '--color-neo-bg',
+  '--color-neo-surface',
+  '--color-neo-border',
+  '--color-neo-text',
+  '--color-neo-text-dim',
+  '--color-neo-primary',
+  '--color-neo-secondary',
+  '--color-neo-accent',
+  '--color-neo-msg-own',
+  '--color-neo-msg-other',
+  '--color-neo-cyan',
+  '--color-neo-purple'
+];
+
+export const applyThemeCssVariables = (themeObj) => {
+  if (typeof document === 'undefined') return;
+  const style = document.body.style;
+  if (!themeObj?.isCommunity) {
+    CUSTOM_CSS_VARS.forEach((v) => style.removeProperty(v));
+    return;
+  }
+  style.setProperty('--color-neo-bg', themeObj.bg);
+  style.setProperty('--color-neo-surface', themeObj.surface);
+  style.setProperty('--color-neo-border', themeObj.border);
+  style.setProperty('--color-neo-text', themeObj.text);
+  style.setProperty('--color-neo-text-dim', themeObj.textDim);
+  style.setProperty('--color-neo-primary', themeObj.primary);
+  style.setProperty('--color-neo-secondary', themeObj.secondary);
+  style.setProperty('--color-neo-accent', themeObj.accent || themeObj.secondary);
+  style.setProperty('--color-neo-msg-own', themeObj.msgOwn);
+  style.setProperty('--color-neo-msg-other', themeObj.msgOther);
+  style.setProperty('--color-neo-cyan', themeObj.primary);
+  style.setProperty('--color-neo-purple', themeObj.secondary);
+};
+
 export const wallpapers = [
   { id: 'auto', name: 'Theme Artwork', preview: 'radial-gradient(circle at 30% 30%, rgba(250,204,21,0.32), transparent 55%), radial-gradient(circle at 75% 75%, rgba(0,229,255,0.28), transparent 55%)' },
   { id: 'doodle', name: 'Cosmic Cubes', preview: 'linear-gradient(135deg, rgba(0,168,132,0.22), rgba(157,80,187,0.22))' },

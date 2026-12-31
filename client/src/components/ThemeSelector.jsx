@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Check, Sparkles } from 'lucide-react';
+import { X, Check, Sparkles, Palette, Image as ImageIcon, PlusCircle, Globe } from 'lucide-react';
 import { themes } from '../utils/themes';
 import { useChat } from '../context/ChatContext';
 import WallpaperPicker from './WallpaperPicker';
+import ThemeCreatorStudio from './ThemeCreatorStudio';
 
 const ThemeEmblem = ({ theme }) => {
-  const { id, primary: color = '#ffffff', bgImage, name } = theme || {};
+  const { id, primary: color = '#ffffff', secondary = '#a855f7', bgImage, name, isCommunity } = theme || {};
   if (bgImage) {
     return (
       <img
@@ -14,6 +15,16 @@ const ThemeEmblem = ({ theme }) => {
         alt={name || id}
         className="w-full h-full object-cover object-top"
       />
+    );
+  }
+  if (isCommunity) {
+    return (
+      <div
+        className="w-full h-full flex items-center justify-center"
+        style={{ background: `linear-gradient(135deg, ${color}, ${secondary})` }}
+      >
+        <Palette size={18} className="text-white drop-shadow" />
+      </div>
     );
   }
   switch (id) {
@@ -94,11 +105,32 @@ const ThemeEmblem = ({ theme }) => {
 const HIDDEN_THEME_CATEGORIES = new Set(['avengers', 'classic']);
 
 const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
-  const { user, updateSettings } = useChat();
-  const [filter, setFilter] = useState('all'); // 'all' | 'bts' | 'celeb' | 'anime' | 'wallpapers'
+  const { user, updateSettings, communityThemes = [], allThemes = themes } = useChat();
+  const [filter, setFilter] = useState('all'); // 'all' | 'community' | 'create' | 'bts' | 'celeb' | 'anime' | 'wallpapers'
+  const [pendingTheme, setPendingTheme] = useState(null);
 
-  const visibleThemes = themes.filter((t) => !HIDDEN_THEME_CATEGORIES.has(t.category));
+  const visibleThemes = allThemes.filter((t) => !HIDDEN_THEME_CATEGORIES.has(t.category));
   const filteredThemes = visibleThemes.filter((t) => filter === 'all' || t.category === filter);
+
+  const handleClose = () => {
+    setPendingTheme(null);
+    onClose();
+  };
+
+  const handleCardClick = (theme) => {
+    if (theme.bgImage) {
+      setPendingTheme(theme);
+      return;
+    }
+    onSelectTheme(theme.id, 'colors');
+  };
+
+  const handleApplyOption = (mode) => {
+    if (!pendingTheme) return;
+    const pickedId = pendingTheme.id;
+    setPendingTheme(null);
+    onSelectTheme(pickedId, mode);
+  };
 
   return (
     <AnimatePresence>
@@ -108,7 +140,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={handleClose}
             className="absolute inset-0 bg-black/80 backdrop-blur-md"
           />
 
@@ -128,9 +160,23 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                   BTS ARMY, celebs & cartoon/anime hero wallpapers
                 </p>
               </div>
-              <button type="button" onClick={onClose} className="neo-btn-icon !p-2">
-                <X size={20} />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFilter('create')}
+                  className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 border transition-all ${
+                    filter === 'create'
+                      ? 'bg-neo-primary text-black border-neo-primary'
+                      : 'bg-neo-surface text-neo-primary border-neo-primary/50 hover:bg-neo-primary/15'
+                  }`}
+                >
+                  <PlusCircle size={13} />
+                  <span>Create 1 Theme</span>
+                </button>
+                <button type="button" onClick={handleClose} className="neo-btn-icon !p-2">
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             {/* Category Filter Tabs */}
@@ -138,6 +184,8 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar touch-pan-x">
                 {[
                   { id: 'all', label: `All (${visibleThemes.length})` },
+                  { id: 'community', label: `Community 🌍 (${communityThemes.length})` },
+                  { id: 'create', label: '✨ My Theme' },
                   { id: 'bts', label: 'BTS ARMY 💜' },
                   { id: 'celeb', label: 'Celebs & Dhoni ⭐' },
                   { id: 'anime', label: 'Hero & Anime' },
@@ -166,6 +214,27 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
               <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 custom-scrollbar">
                 <WallpaperPicker user={user} updateSettings={updateSettings} />
               </div>
+            ) : filter === 'create' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 custom-scrollbar">
+                <ThemeCreatorStudio onPublished={() => setFilter('community')} />
+              </div>
+            ) : filteredThemes.length === 0 ? (
+              <div className="flex-1 min-h-0 overflow-y-auto p-8 flex flex-col items-center justify-center text-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-neo-primary/15 border border-neo-primary/40 flex items-center justify-center text-neo-primary">
+                  <Globe size={22} />
+                </div>
+                <p className="text-sm font-black text-neo-text">No Community Themes Yet</p>
+                <p className="text-xs text-neo-text-dim max-w-xs">
+                  Be the first! Every user can create & publish 1 custom color-plate theme for everyone.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setFilter('create')}
+                  className="mt-1 px-4 py-2 rounded-full bg-neo-primary text-black text-xs font-black uppercase tracking-wider"
+                >
+                  Create Your 1 Theme
+                </button>
+              </div>
             ) : (
             <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 custom-scrollbar">
               {filteredThemes.map((theme) => {
@@ -174,7 +243,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                   <button
                     key={theme.id}
                     type="button"
-                    onClick={() => onSelectTheme(theme.id)}
+                    onClick={() => handleCardClick(theme)}
                     className={`relative group rounded-3xl overflow-hidden p-4 border-2 text-left transition-all duration-200 flex flex-col justify-between min-h-[138px] ${
                       isSelected
                         ? 'border-neo-cyan ring-2 ring-neo-cyan/30 scale-[0.99]'
@@ -218,6 +287,19 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                       )}
                     </div>
 
+                    {theme.isCommunity && (
+                      <div className="relative z-10 mt-2 flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-black/35 text-white border border-white/15 truncate">
+                          🌍 by {theme.creatorName}
+                        </span>
+                        <div className="flex -space-x-1 flex-shrink-0">
+                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.primary }} />
+                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.secondary }} />
+                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.msgOwn }} />
+                        </div>
+                      </div>
+                    )}
+
                     {/* Mini Live Chat Bubbles Preview */}
                     <div className="mt-3 space-y-1.5 relative z-10 pointer-events-none">
                       <div className="flex justify-start">
@@ -250,9 +332,100 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
             {/* Footer */}
             <div className="px-6 py-4 text-center text-neo-text-dim border-t border-neo-border bg-neo-bg/40 flex-shrink-0">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em]">
-                Tip: Keep Chat Wallpaper on &quot;Theme Artwork&quot; for matching hero backdrops
+                Tap any theme to choose Full Theme (with wallpaper) or Only Colours
               </p>
             </div>
+
+            {/* Apply Mode Prompt Overlay (Full Theme vs Only Colours) */}
+            <AnimatePresence>
+              {pendingTheme && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setPendingTheme(null)}
+                  className="absolute inset-0 z-30 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+                >
+                  <motion.div
+                    initial={{ scale: 0.92, y: 12, opacity: 0 }}
+                    animate={{ scale: 1, y: 0, opacity: 1 }}
+                    exit={{ scale: 0.92, y: 12, opacity: 0 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-sm rounded-3xl bg-neo-surface border border-neo-border p-5 shadow-2xl space-y-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl overflow-hidden border border-white/15 flex-shrink-0 bg-black/40 flex items-center justify-center">
+                        <ThemeEmblem theme={pendingTheme} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-base font-black text-neo-text truncate">
+                          {pendingTheme.name}
+                        </h4>
+                        <p className="text-[11px] text-neo-text-dim truncate">
+                          {pendingTheme.tagline}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPendingTheme(null)}
+                        className="p-1.5 rounded-full text-neo-text-dim hover:text-neo-text"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <p className="text-xs font-semibold text-neo-text-dim">
+                      How would you like to apply this theme?
+                    </p>
+
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyOption('full')}
+                        className="w-full p-3.5 rounded-2xl bg-neo-primary text-black flex items-center gap-3 text-left transition-transform active:scale-[0.98] shadow-lg"
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-black/15 flex items-center justify-center flex-shrink-0">
+                          <ImageIcon size={18} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-black uppercase tracking-wider">Apply Full Theme</p>
+                          <p className="text-[11px] font-semibold opacity-80">
+                            Colours + background photo
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleApplyOption('colors')}
+                        className="w-full p-3.5 rounded-2xl bg-neo-bg/80 border border-neo-border hover:border-neo-primary/60 text-neo-text flex items-center gap-3 text-left transition-all active:scale-[0.98]"
+                      >
+                        <div
+                          className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 border border-white/15"
+                          style={{ background: pendingTheme.msgOwn, color: '#ffffff' }}
+                        >
+                          <Palette size={18} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-black uppercase tracking-wider">Only Colours</p>
+                          <p className="text-[11px] text-neo-text-dim">
+                            Apply theme colour palette without background photo
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPendingTheme(null)}
+                      className="w-full py-2.5 rounded-2xl border border-neo-border text-[11px] font-bold uppercase tracking-widest text-neo-text-dim hover:text-neo-text transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         </div>
       )}

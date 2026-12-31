@@ -77,6 +77,10 @@ const CreateGroupDrawer = ({ isOpen, onClose }) => {
   const removeMember = (id) => setSelectedMembers(prev => prev.filter(m => m._id !== id));
 
   const handleCreate = async () => {
+    if (user?.groupChatBanned) {
+      setError('You are banned from Group Chats by Cosmify Admin (ID 606 / 1234567890).');
+      return;
+    }
     if (!groupName.trim()) { setError('Please enter a group name.'); return; }
     if (selectedMembers.length < 1) { setError('Add at least 1 member.'); return; }
     setCreating(true);

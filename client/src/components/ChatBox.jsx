@@ -38,7 +38,6 @@ import {
   Mic,
   ArrowLeft,
   X,
-  CheckCircle2,
   UserX,
   ChevronUp,
   ChevronDown,
@@ -64,7 +63,9 @@ import {
   Star,
   Hourglass,
   Tv,
-  Lock
+  Lock,
+  ShieldAlert,
+  Unlock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageItem from './MessageItem';
@@ -80,8 +81,10 @@ import SharedMediaModal from './SharedMediaModal';
 import DoodleModal from './DoodleModal';
 import GameModal from './GameModal';
 import EffectOverlay from './EffectOverlay';
-import { themes } from '../utils/themes';
+import { themes, getThemeSettingsPatch } from '../utils/themes';
 import { createGamePayload, applyGameMove } from '../utils/games';
+import { ADMIN_MOD_ID, isModerator606 } from '../utils/worldModeration';
+import VerificationBadge from './VerificationBadge';
 
 const SLASH_COMMANDS = [
   { cmd: '/quiz', desc: 'Play Anime & Hero Emoji Quiz 🧩' },
@@ -135,8 +138,18 @@ const formatRecordTime = (secs) => {
 };
 
 const ChatBox = () => {
-  const { selectedChat, user, setSelectedChat, setChats, updateSettings } = useChat();
+  const {
+    selectedChat,
+    user,
+    setSelectedChat,
+    setChats,
+    updateSettings,
+    allThemes = themes,
+    bannedWorldUserIds = new Set(),
+    unblockWorldChatUser
+  } = useChat();
   const { startCall, turnConfigured } = useCall();
+  const [unblocking606, setUnblocking606] = useState(false);
   const [pendingCallType, setPendingCallType] = useState(null);
   const [dangerModal, setDangerModal] = useState(null); // null | { type: 'deleteChat' | 'clearChat' | 'deleteMessage', msg? }
   const [deletingChat, setDeletingChat] = useState(false);
@@ -211,7 +224,8 @@ const ChatBox = () => {
     remainingBlockedMessages,
     isHardBlockedByOther
   } = getChatBlockState(selectedChat, user, otherParticipant);
-  const isSendDisabled = isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
+  const isGroupChatBanned = Boolean(selectedChat?.isGroup && user?.groupChatBanned && !isModerator606(user));
+  const isSendDisabled = isGroupChatBanned || isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
   const isAnyBlockActive = isBlockedByMe || isBlockedByOther;
 
   const applyBlockedSendCountIncrement = () => {
@@ -244,6 +258,20 @@ const ChatBox = () => {
   const isChatPinned = Boolean(selectedChat?._id && user?.pinnedChats?.includes(selectedChat._id));
   const isChatMuted = Boolean(selectedChat?._id && user?.mutedChats?.includes(selectedChat._id));
   const isChatArchived = Boolean(selectedChat?._id && user?.archivedChats?.includes(selectedChat._id));
+  const isAdmin606ViewingBanned = !selectedChat?.isGroup && isModerator606(user) && Boolean(otherParticipant?._id && bannedWorldUserIds.has(otherParticipant._id));
+  const isBannedTalkingTo606 = !selectedChat?.isGroup && Boolean(user?.worldChatBanned) && bannedWorldUserIds.has(user?._id) && isModerator606(otherParticipant);
+
+  const handleGrant606Unblock = async () => {
+    if (!otherParticipant?._id || unblocking606) return;
+    setUnblocking606(true);
+    try {
+      await unblockWorldChatUser(otherParticipant._id);
+    } catch (err) {
+      setError(err?.message || 'Only ID 606 can unblock users.');
+    } finally {
+      setUnblocking606(false);
+    }
+  };
 
   // Reset transient UI & restore per-chat draft when switching chats
   useEffect(() => {
@@ -1464,15 +1492,9 @@ const ChatBox = () => {
     }
   };
 
-  const handleSelectTheme = async (themeId) => {
+  const handleSelectTheme = async (themeId, mode = 'full') => {
     try {
-      const picked = themes.find((t) => t.id === themeId);
-      await updateSettings({
-        defaultTheme: themeId,
-        ...(picked?.bgImage || (picked?.category === 'anime' && (!user?.chatWallpaper || user?.chatWallpaper === 'doodle'))
-          ? { chatWallpaper: 'auto' }
-          : {})
-      });
+      await updateSettings(getThemeSettingsPatch(themeId, mode, allThemes));
       if (selectedChat?.theme) {
         await updateDoc(doc(db, 'conversations', selectedChat._id), { theme: null });
       }
@@ -1483,7 +1505,7 @@ const ChatBox = () => {
     }
   };
 
-  const activeThemeObj = themes.find((t) => t.id === chatTheme);
+  const activeThemeObj = allThemes.find((t) => t.id === chatTheme);
   const customWallpaperUrl = wallpaper === 'custom' && user?.chatWallpaperImage ? user.chatWallpaperImage : '';
   const themeBgImageUrl = !customWallpaperUrl && wallpaper === 'auto' ? (activeThemeObj?.bgImage || '') : '';
   const customWallpaperDimOpacity =
@@ -1679,7 +1701,7 @@ const ChatBox = () => {
                       ? selectedChat.groupName
                       : (otherParticipant?.username || (isHardBlockedByOther ? 'Cosmify User' : (otherParticipant?.phone ? `ID: ${otherParticipant.phone}` : 'Unknown')))}
                   </h4>
-                  <CheckCircle2 size={14} className="text-blue-500 fill-blue-500/10 shrink-0" />
+                  <VerificationBadge user={otherParticipant} size={14} />
                 </div>
               ) : (
                 <h4 className="font-bold text-[16px] md:text-[18px] text-neo-text tracking-tight truncate">
@@ -1886,6 +1908,31 @@ const ChatBox = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ID 606 World Chat Unblock Review Banner */}
+      {(isAdmin606ViewingBanned || isBannedTalkingTo606) && (
+        <div className="z-20 bg-amber-500/15 border-b border-amber-400/40 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldAlert size={16} className="text-amber-300 flex-shrink-0" />
+            <p className="text-[11px] font-semibold text-amber-100 truncate sm:whitespace-normal">
+              {isAdmin606ViewingBanned
+                ? 'Blocked in World Chat · Review screenshot proof and allow permission:'
+                : `Attach a screenshot of your World Chat messages & warnings so ID ${ADMIN_MOD_ID} can unblock you.`}
+            </p>
+          </div>
+          {isAdmin606ViewingBanned && (
+            <button
+              type="button"
+              disabled={unblocking606}
+              onClick={handleGrant606Unblock}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 flex-shrink-0 shadow disabled:opacity-50"
+            >
+              <Unlock size={12} />
+              <span>{unblocking606 ? 'Allowing...' : 'Allow / Unblock'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Pinned Message Banner */}
       <AnimatePresence>
@@ -2497,7 +2544,7 @@ const ChatBox = () => {
                     onPaste={handlePaste}
                     onBlur={clearTyping}
                     disabled={isSendDisabled}
-                    placeholder={isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
+                    placeholder={isGroupChatBanned ? "Banned from Group Chats..." : isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
                     className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isSendDisabled ? 'opacity-30' : ''}`}
                   />
 
