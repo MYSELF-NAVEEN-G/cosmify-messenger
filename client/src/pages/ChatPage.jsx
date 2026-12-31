@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import ChatList from '../components/ChatList';
 import ChatBox from '../components/ChatBox';
 import SettingsDrawer from '../components/SettingsDrawer';
@@ -9,7 +9,7 @@ import AdminControlHub from '../components/AdminControlHub';
 import { useChat } from '../context/ChatContext';
 import { themes, getThemeSettingsPatch } from '../utils/themes';
 import { getBlueIdStatus, getVerificationBadge } from '../utils/chatActions';
-import { isSuperAdmin } from '../utils/worldModeration';
+import { getAccountBanState, isSuperAdmin } from '../utils/worldModeration';
 import {
   Settings,
   UserPlus,
@@ -19,18 +19,27 @@ import {
   Globe,
   Gamepad2,
   UserSearch,
-  Shield
+  Shield,
+  Ban
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '../components/Logo';
 import CreateGroupDrawer from '../components/CreateGroupDrawer';
 
 const ChatPage = () => {
-  const { selectedChat, setSelectedChat, chats, notification, dismissNotification, user, updateSettings, allThemes = themes, allUsers = [], bannedWorldUsers = [] } = useChat();
+  const { selectedChat, setSelectedChat, chats, notification, dismissNotification, user, updateSettings, allThemes = themes, allUsers = [], bannedWorldUsers = [], openChatWith606 } = useChat();
   const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'find' | 'world' | 'arcade' | 'admin'
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showQuickThemes, setShowQuickThemes] = useState(false);
+
+  const accountBan = user && !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+
+  useEffect(() => {
+    if (accountBan.banned && activeTab !== 'chats') {
+      setActiveTab('chats');
+    }
+  }, [accountBan.banned, activeTab]);
 
   const pendingRequestCount = useMemo(
     () => allUsers.filter((u) => getVerificationBadge(u) === 'none' && getBlueIdStatus(u) === 'pending').length,
@@ -121,22 +130,27 @@ const ChatPage = () => {
           {navTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
+            const isLocked = accountBan.banned && item.id !== 'chats';
             return (
               <motion.button
                 key={item.id}
                 type="button"
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
+                disabled={isLocked}
+                whileHover={isLocked ? undefined : { scale: 1.08 }}
+                whileTap={isLocked ? undefined : { scale: 0.92 }}
                 onClick={() => {
+                  if (isLocked) return;
                   setActiveTab(item.id);
                   setShowSettings(false);
                   setShowCreateGroup(false);
                 }}
-                title={item.label}
+                title={isLocked ? 'Account banned — only ID 606 chat is available' : item.label}
                 className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-colors ${
-                  isActive
-                    ? 'text-white'
-                    : 'text-neo-text-dim hover:text-neo-text hover:bg-neo-text/10'
+                  isLocked
+                    ? 'opacity-30 cursor-not-allowed text-neo-text-dim'
+                    : isActive
+                      ? 'text-white'
+                      : 'text-neo-text-dim hover:text-neo-text hover:bg-neo-text/10'
                 }`}
               >
                 {isActive && (
@@ -173,7 +187,7 @@ const ChatPage = () => {
         </div>
 
         <div className="flex flex-col items-center gap-3 w-full px-2">
-          {!user?.groupChatBanned && (
+          {!user?.groupChatBanned && !accountBan.banned && (
             <motion.button
               type="button"
               whileHover={{ scale: 1.08 }}
@@ -232,7 +246,7 @@ const ChatPage = () => {
                   : activeTab === 'arcade'
                   ? '9 Live Multiplayer Games'
                   : activeTab === 'admin'
-                  ? 'ID 606 & 1234567890 Admin'
+                  ? 'ID 606 Admin Control'
                   : 'Spatial Messenger'}
               </span>
             </div>
@@ -249,7 +263,7 @@ const ChatPage = () => {
             >
               <Palette size={19} />
             </motion.button>
-            {!user?.groupChatBanned && (
+            {!user?.groupChatBanned && !accountBan.banned && (
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.08 }}
@@ -277,6 +291,30 @@ const ChatPage = () => {
         {/* Settings & Create Group Overlays */}
         <SettingsDrawer isOpen={showSettings} onClose={() => setShowSettings(false)} />
         <CreateGroupDrawer isOpen={showCreateGroup} onClose={() => setShowCreateGroup(false)} />
+
+        {/* Account Banned Notice — Can Only Message ID 606 */}
+        {accountBan.banned && (
+          <div className="relative z-10 px-3.5 py-2.5 bg-rose-500/20 border-b border-rose-500/45 flex items-center justify-between gap-2 flex-shrink-0">
+            <div className="flex items-start gap-2 min-w-0">
+              <Ban size={15} className="text-rose-300 mt-0.5 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider text-rose-200">
+                  {accountBan.type === 'temporary' ? 'Account Temporarily Banned' : 'Account Permanently Banned'}
+                </p>
+                <p className="text-[10px] text-rose-100/90 leading-snug">
+                  You can only chat with ID 606. Explain what you did &amp; your ban reason.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openChatWith606}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-[9px] font-black uppercase tracking-wider flex-shrink-0 shadow"
+            >
+              Chat 606
+            </button>
+          </div>
+        )}
 
         {/* Active Hub View with Smooth Page Transition */}
         <div className="relative z-10 flex-1 overflow-hidden flex flex-col min-h-0">
@@ -309,16 +347,20 @@ const ChatPage = () => {
           {navTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
+            const isLocked = accountBan.banned && item.id !== 'chats';
             return (
               <motion.button
                 key={`mob-${item.id}`}
                 type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={() => setActiveTab(item.id)}
+                disabled={isLocked}
+                whileTap={isLocked ? undefined : { scale: 0.92 }}
+                onClick={() => { if (!isLocked) setActiveTab(item.id); }}
                 className={`relative flex-1 py-2 px-1 rounded-2xl flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wide transition-colors min-w-0 ${
-                  isActive
-                    ? 'text-white'
-                    : 'text-neo-text-dim hover:text-neo-text'
+                  isLocked
+                    ? 'opacity-30 cursor-not-allowed text-neo-text-dim'
+                    : isActive
+                      ? 'text-white'
+                      : 'text-neo-text-dim hover:text-neo-text'
                 }`}
               >
                 {isActive && (

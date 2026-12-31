@@ -51,7 +51,10 @@ service cloud.firestore {
     // Messages
     match /messages/{messageId} {
       allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.senderId == request.auth.uid;
+      allow create: if request.auth != null && (
+        request.resource.data.senderId == request.auth.uid ||
+        request.resource.data.isSystem606Notice == true
+      );
       allow update: if request.auth != null;
       allow delete: if request.auth != null;
     }

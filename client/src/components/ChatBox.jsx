@@ -83,7 +83,7 @@ import GameModal from './GameModal';
 import EffectOverlay from './EffectOverlay';
 import { themes, getThemeSettingsPatch } from '../utils/themes';
 import { createGamePayload, applyGameMove } from '../utils/games';
-import { ADMIN_MOD_ID, isModerator606 } from '../utils/worldModeration';
+import { ADMIN_MOD_ID, getAccountBanState, isModerator606, isPrimarySupport606, isSuperAdmin } from '../utils/worldModeration';
 import VerificationBadge from './VerificationBadge';
 
 const SLASH_COMMANDS = [
@@ -145,8 +145,11 @@ const ChatBox = () => {
     setChats,
     updateSettings,
     allThemes = themes,
+    allUsersMap,
     bannedWorldUserIds = new Set(),
-    unblockWorldChatUser
+    unblockWorldChatUser,
+    adminApplyUserAction,
+    openChatWith606
   } = useChat();
   const { startCall, turnConfigured } = useCall();
   const [unblocking606, setUnblocking606] = useState(false);
@@ -217,6 +220,9 @@ const ChatBox = () => {
   const scrollRef = useRef();
 
   const otherParticipant = liveOtherUser || selectedChat?.otherParticipant;
+  const effectiveOtherParticipant = otherParticipant?._id && allUsersMap?.has(otherParticipant._id)
+    ? allUsersMap.get(otherParticipant._id)
+    : otherParticipant;
   const {
     isBlockedByMe,
     isBlockedByOther,
@@ -224,8 +230,12 @@ const ChatBox = () => {
     remainingBlockedMessages,
     isHardBlockedByOther
   } = getChatBlockState(selectedChat, user, otherParticipant);
+  const myAccountBan = user && !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+  const otherAccountBan = getAccountBanState(effectiveOtherParticipant);
+  const isTalkingTo606 = !selectedChat?.isGroup && isPrimarySupport606(effectiveOtherParticipant || otherParticipant);
+  const isAccountBannedLockedChat = myAccountBan.banned && !isTalkingTo606;
   const isGroupChatBanned = Boolean(selectedChat?.isGroup && user?.groupChatBanned && !isModerator606(user));
-  const isSendDisabled = isGroupChatBanned || isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
+  const isSendDisabled = isAccountBannedLockedChat || isGroupChatBanned || isBlockedByMe || (isBlockedByOther && remainingBlockedMessages <= 0);
   const isAnyBlockActive = isBlockedByMe || isBlockedByOther;
 
   const applyBlockedSendCountIncrement = () => {
@@ -259,6 +269,7 @@ const ChatBox = () => {
   const isChatMuted = Boolean(selectedChat?._id && user?.mutedChats?.includes(selectedChat._id));
   const isChatArchived = Boolean(selectedChat?._id && user?.archivedChats?.includes(selectedChat._id));
   const isAdmin606ViewingBanned = !selectedChat?.isGroup && isModerator606(user) && Boolean(otherParticipant?._id && bannedWorldUserIds.has(otherParticipant._id));
+  const isAdmin606ViewingAccountBanned = !selectedChat?.isGroup && isSuperAdmin(user) && Boolean(effectiveOtherParticipant?._id && otherAccountBan.banned);
   const isBannedTalkingTo606 = !selectedChat?.isGroup && Boolean(user?.worldChatBanned) && bannedWorldUserIds.has(user?._id) && isModerator606(otherParticipant);
 
   const handleGrant606Unblock = async () => {
@@ -268,6 +279,18 @@ const ChatBox = () => {
       await unblockWorldChatUser(otherParticipant._id);
     } catch (err) {
       setError(err?.message || 'Only ID 606 can unblock users.');
+    } finally {
+      setUnblocking606(false);
+    }
+  };
+
+  const handleRemoveAccountBan606 = async () => {
+    if (!effectiveOtherParticipant?._id || unblocking606) return;
+    setUnblocking606(true);
+    try {
+      await adminApplyUserAction(effectiveOtherParticipant._id, { accountBan: null });
+    } catch (err) {
+      setError(err?.message || 'Could not remove ban.');
     } finally {
       setUnblocking606(false);
     }
@@ -1005,6 +1028,10 @@ const ChatBox = () => {
   };
 
   const sendVoiceNote = () => {
+    if (isSendDisabled) {
+      cancelRecording();
+      return;
+    }
     const current = mediaRecorderRef.current;
     if (!current?.recorder) return;
 
@@ -1162,7 +1189,7 @@ const ChatBox = () => {
   };
 
   const handleReactMessage = async (msg, emoji) => {
-    if (!msg?._id || !user?._id) return;
+    if (!msg?._id || !user?._id || isSendDisabled) return;
     const currentUsers = msg.reactions?.[emoji] || [];
     const nextUsers = currentUsers.includes(user._id)
       ? currentUsers.filter((id) => id !== user._id)
@@ -1221,8 +1248,21 @@ const ChatBox = () => {
 
   const handleForwardMessage = async (msg, targets) => {
     if (!user?._id || !targets?.length) return;
+    const safeTargets = targets.filter((chat) => {
+      if (myAccountBan.banned) {
+        return !chat.isGroup && isPrimarySupport606(chat.otherParticipant);
+      }
+      if (chat.isGroup && user?.groupChatBanned && !isSuperAdmin(user)) {
+        return false;
+      }
+      return true;
+    });
+    if (safeTargets.length === 0) {
+      setError(myAccountBan.banned ? 'Your account is banned — you can only message ID 606.' : 'Group chats are restricted.');
+      return;
+    }
     try {
-      for (const chat of targets) {
+      for (const chat of safeTargets) {
         await addDoc(collection(db, 'messages'), {
           conversationId: chat._id,
           senderId: user._id,
@@ -1299,7 +1339,7 @@ const ChatBox = () => {
   };
 
   const handleVotePoll = async (msg, optionId) => {
-    if (!msg?._id || !msg.poll || !user?._id) return;
+    if (!msg?._id || !msg.poll || !user?._id || isSendDisabled) return;
     const allowMultiple = Boolean(msg.poll.allowMultiple);
     const updatedOptions = msg.poll.options.map((opt) => {
       const votes = Array.isArray(opt.votes) ? opt.votes : [];
@@ -1757,7 +1797,7 @@ const ChatBox = () => {
               <Clock size={11} /> {user.disappearingMessages}
             </span>
           )}
-          {!selectedChat?.isGroup && otherParticipant?._id && !isAnyBlockActive && (
+          {!selectedChat?.isGroup && otherParticipant?._id && !isAnyBlockActive && !isAccountBannedLockedChat && (
             <>
               <motion.button
                 type="button"
@@ -1909,18 +1949,44 @@ const ChatBox = () => {
         )}
       </AnimatePresence>
 
-      {/* ID 606 World Chat Unblock Review Banner */}
-      {(isAdmin606ViewingBanned || isBannedTalkingTo606) && (
+      {/* Account Ban / 606 Unblock Review Banner */}
+      {(isAccountBannedLockedChat || (myAccountBan.banned && isTalkingTo606) || isAdmin606ViewingAccountBanned || isAdmin606ViewingBanned || isBannedTalkingTo606) && (
         <div className="z-20 bg-amber-500/15 border-b border-amber-400/40 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert size={16} className="text-amber-300 flex-shrink-0" />
             <p className="text-[11px] font-semibold text-amber-100 truncate sm:whitespace-normal">
-              {isAdmin606ViewingBanned
-                ? 'Blocked in World Chat · Review screenshot proof and allow permission:'
-                : `Attach a screenshot of your World Chat messages & warnings so ID ${ADMIN_MOD_ID} can unblock you.`}
+              {isAccountBannedLockedChat
+                ? `Account ${myAccountBan.type === 'temporary' ? 'temporarily' : 'permanently'} banned. You can ONLY chat with ID ${ADMIN_MOD_ID}.`
+                : myAccountBan.banned && isTalkingTo606
+                  ? `You are banned (${myAccountBan.type}). Tell ID ${ADMIN_MOD_ID} what you did & why to request unban.`
+                  : isAdmin606ViewingAccountBanned
+                    ? `User has a ${otherAccountBan.type === 'temporary' ? 'Temporary' : 'Permanent'} Ban · Review appeal & unban:`
+                    : isAdmin606ViewingBanned
+                      ? 'Blocked in World Chat · Review screenshot proof and allow permission:'
+                      : `Attach a screenshot of your World Chat messages & warnings so ID ${ADMIN_MOD_ID} can unblock you.`}
             </p>
           </div>
-          {isAdmin606ViewingBanned && (
+          {isAccountBannedLockedChat && (
+            <button
+              type="button"
+              onClick={openChatWith606}
+              className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider flex-shrink-0 shadow"
+            >
+              Message 606
+            </button>
+          )}
+          {isAdmin606ViewingAccountBanned && (
+            <button
+              type="button"
+              disabled={unblocking606}
+              onClick={handleRemoveAccountBan606}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 flex-shrink-0 shadow disabled:opacity-50"
+            >
+              <Unlock size={12} />
+              <span>{unblocking606 ? '...' : otherAccountBan.type === 'temporary' ? 'Remove Temp Ban' : 'Remove Perm Ban'}</span>
+            </button>
+          )}
+          {!isAdmin606ViewingAccountBanned && isAdmin606ViewingBanned && (
             <button
               type="button"
               disabled={unblocking606}
@@ -2039,18 +2105,18 @@ const ChatBox = () => {
                       )}
                       <MessageItem
                         message={m}
-                        isOwn={m.senderId === user._id}
+                        isOwn={(m.senderId === user._id && !m.displayAs606) || (isModerator606(user) && Boolean(m.displayAs606))}
                         isGroup={!!selectedChat?.isGroup}
                         hideSenderAvatar={isHardBlockedByOther}
                         isPinned={selectedChat?.pinnedMessage?._id === m._id}
                         searchQuery={chatSearchQuery}
                         isHighlightedMatch={isCurrentSearchMatch}
-                        onReply={(msg) => {
+                        onReply={isSendDisabled ? undefined : (msg) => {
                           setEditingMessage(null);
                           setReplyingTo(msg);
                           textInputRef.current?.focus();
                         }}
-                        onEdit={(msg) => {
+                        onEdit={isSendDisabled ? undefined : (msg) => {
                           setReplyingTo(null);
                           setEditingMessage(msg);
                           setNewMessage(msg.text || '');
@@ -2058,11 +2124,11 @@ const ChatBox = () => {
                         }}
                         onPin={handlePinMessage}
                         onStar={handleStarMessage}
-                        onForward={(msg) => setForwardTarget(msg)}
-                        onReact={handleReactMessage}
-                        onVotePoll={handleVotePoll}
-                        onGameMove={handleGameMove}
-                        onWatchPartySync={handleWatchPartySync}
+                        onForward={myAccountBan.banned ? undefined : (msg) => setForwardTarget(msg)}
+                        onReact={isSendDisabled ? undefined : handleReactMessage}
+                        onVotePoll={isSendDisabled ? undefined : handleVotePoll}
+                        onGameMove={isSendDisabled ? undefined : handleGameMove}
+                        onWatchPartySync={isSendDisabled ? undefined : handleWatchPartySync}
                         onGhostExpire={handleGhostExpire}
                         onTriggerEffect={triggerScreenEffect}
                         onDelete={(msg) => setDangerModal({ type: 'deleteMessage', msg })}
@@ -2239,13 +2305,25 @@ const ChatBox = () => {
               <div className="w-full rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <UserX size={17} className="text-rose-400 flex-shrink-0" />
-                  <p className="text-xs font-semibold text-neo-text truncate">
-                    {isBlockedByMe
-                      ? `You blocked ${otherParticipant?.username || 'this contact'}. Unblock to message or call.`
-                      : `You've been blocked · ${BLOCK_MESSAGE_LIMIT}/${BLOCK_MESSAGE_LIMIT} messages sent. Sending locked.`}
+                  <p className="text-xs font-semibold text-neo-text truncate sm:whitespace-normal">
+                    {isAccountBannedLockedChat
+                      ? `Your account is ${myAccountBan.type === 'temporary' ? 'temporarily' : 'permanently'} banned. You can only message ID ${ADMIN_MOD_ID}.`
+                      : isGroupChatBanned
+                        ? 'You are banned from sending messages in Group Chats by Cosmify Admin.'
+                        : isBlockedByMe
+                          ? `You blocked ${otherParticipant?.username || 'this contact'}. Unblock to message or call.`
+                          : `You've been blocked · ${BLOCK_MESSAGE_LIMIT}/${BLOCK_MESSAGE_LIMIT} messages sent. Sending locked.`}
                   </p>
                 </div>
-                {isBlockedByMe && (
+                {isAccountBannedLockedChat ? (
+                  <button
+                    type="button"
+                    onClick={openChatWith606}
+                    className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black uppercase tracking-wider flex-shrink-0 hover:bg-amber-300 shadow"
+                  >
+                    Message {ADMIN_MOD_ID}
+                  </button>
+                ) : isBlockedByMe && !isGroupChatBanned ? (
                   <button
                     type="button"
                     onClick={handleBlockUser}
@@ -2253,7 +2331,7 @@ const ChatBox = () => {
                   >
                     Unblock
                   </button>
-                )}
+                ) : null}
               </div>
             ) : (
               <form onSubmit={sendMessage} className="w-full relative group">
@@ -2544,7 +2622,7 @@ const ChatBox = () => {
                     onPaste={handlePaste}
                     onBlur={clearTyping}
                     disabled={isSendDisabled}
-                    placeholder={isGroupChatBanned ? "Banned from Group Chats..." : isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
+                    placeholder={isAccountBannedLockedChat ? "Account banned — you can only message ID 606..." : isGroupChatBanned ? "Banned from Group Chats..." : isSendDisabled ? "Contact Blocked..." : imagePreview ? "Add a caption..." : "Message, *bold*, ||spoiler||, or /"}
                     className={`flex-1 min-w-0 bg-transparent border-none outline-none py-2 md:py-2.5 text-[14px] md:text-[15px] text-neo-text placeholder:text-neo-text-dim font-light ${isSendDisabled ? 'opacity-30' : ''}`}
                   />
 

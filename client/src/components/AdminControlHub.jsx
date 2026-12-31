@@ -142,7 +142,7 @@ const AdminControlHub = ({ onSwitchToChat }) => {
     return (
       <div className="flex-1 flex items-center justify-center p-6 text-center">
         <p className="text-xs font-bold text-rose-400">
-          Access restricted to Cosmify Admin IDs 606 and 1234567890.
+          Access restricted to Cosmify Admin (ID 606).
         </p>
       </div>
     );
@@ -403,11 +403,18 @@ const AdminControlHub = ({ onSwitchToChat }) => {
                         type="button"
                         disabled={isBusy}
                         onClick={() =>
-                          runAction(u._id, `Unbanned ${u.username || u.phone}`, { accountBan: null })
+                          runAction(
+                            u._id,
+                            accountBan.type === 'temporary'
+                              ? `Removed temporary ban for ${u.username || u.phone}`
+                              : `Removed permanent ban for ${u.username || u.phone}`,
+                            { accountBan: null }
+                          )
                         }
                         className="py-1.5 px-2 rounded-xl bg-emerald-500 text-slate-950 text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1"
                       >
-                        <Unlock size={10} /> Unban Account
+                        <Unlock size={10} />{' '}
+                        {accountBan.type === 'temporary' ? 'Remove Temp Ban' : 'Remove Perm Ban'}
                       </button>
                     ) : (
                       <button
@@ -435,7 +442,7 @@ const AdminControlHub = ({ onSwitchToChat }) => {
                       onClick={() => setTempBanTargetId((prev) => (prev === u._id ? '' : u._id))}
                       className="py-1.5 px-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 hover:bg-amber-400 hover:text-slate-950 text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1"
                     >
-                      <Clock size={10} /> Temp Ban
+                      <Clock size={10} /> {accountBan.type === 'temporary' ? 'Edit Temp Ban' : 'Temp Ban'}
                     </button>
 
                     <button
@@ -487,7 +494,21 @@ const AdminControlHub = ({ onSwitchToChat }) => {
                       <span className="text-[9px] font-black uppercase text-amber-300 flex items-center gap-1">
                         <Shield size={10} /> Duration:
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {accountBan.type === 'temporary' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              runAction(u._id, `Removed temporary ban for ${u.username || u.phone}`, {
+                                accountBan: null
+                              })
+                            }
+                            className="px-2 py-0.5 rounded-lg bg-emerald-500 text-slate-950 text-[9px] font-black hover:brightness-110"
+                          >
+                            Remove
+                          </button>
+                        )}
                         {TEMP_DURATIONS.map((d) => (
                           <button
                             key={d.label}

@@ -31,7 +31,8 @@ import {
   Trash2,
   Mail,
   MailOpen,
-  X
+  X,
+  Ban
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
@@ -45,6 +46,7 @@ import {
   getChatBlockState,
   hasBlueId
 } from '../utils/chatActions';
+import { getAccountBanState, isPrimarySupport606, isSuperAdmin } from '../utils/worldModeration';
 import {
   getNotificationPermission,
   requestBrowserNotificationPermission,
@@ -76,7 +78,7 @@ const formatChatTime = (ts) => {
 };
 
 const ChatList = ({ onOpenFindPeople }) => {
-  const { chats, setChats, setSelectedChat, selectedChat, user, updateSettings } = useChat();
+  const { chats, setChats, setSelectedChat, selectedChat, user, updateSettings, bannedWorldUserIds = new Set(), openChatWith606 } = useChat();
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups' | 'archived'
   const [copiedId, setCopiedId] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -226,6 +228,12 @@ const ChatList = ({ onOpenFindPeople }) => {
   }, [user?._id, setChats]);
 
   const handleSelectChatClick = async (chat) => {
+    const isAdmin = isSuperAdmin(user);
+    const banState = user && !isAdmin ? getAccountBanState(user) : { banned: false };
+    if (banState.banned && (chat.isGroup || !isPrimarySupport606(chat.otherParticipant))) {
+      await openChatWith606?.();
+      return;
+    }
     setSelectedChat(chat);
     if (chat.unreadCounts?.[user._id] > 0) {
       try {
@@ -287,6 +295,8 @@ const ChatList = ({ onOpenFindPeople }) => {
 
   const handleReplyToStory = async (storyItem, replyText) => {
     if (!storyItem?.chat?._id || !user?._id) return;
+    const banState = !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+    if (banState.banned && !isPrimarySupport606(storyItem.owner)) return;
     const otherId = storyItem.owner._id;
     const preview = storyItem.story.text
       ? `"${storyItem.story.text.slice(0, 40)}"`
@@ -343,8 +353,23 @@ const ChatList = ({ onOpenFindPeople }) => {
     <div className="flex-1 flex flex-col min-h-0">
       {/* Top Own ID, Vibe Bar & Filter Pills */}
       <div className="relative px-4 md:px-5 pt-3.5 pb-3 border-b border-neo-border space-y-3 bg-neo-surface/50 flex-shrink-0">
-        {user?.phone && (
-          <div className="relative flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-neo-bg/75 border border-neo-primary/35 shadow-sm">
+        {user?.phone && (() => {
+          const isAdmin = isSuperAdmin(user);
+          const idBan = !isAdmin ? getAccountBanState(user) : { banned: false };
+          const idWorldBan = !isAdmin && (Boolean(user?.worldChatBanned) || bannedWorldUserIds?.has(user?._id));
+          const idGroupBan = !isAdmin && Boolean(user?.groupChatBanned);
+          const idBadgeLabel = idBan.banned
+            ? (idBan.type === 'temporary' ? 'TEMPORARY BANNED' : 'BANNED')
+            : idWorldBan && idGroupBan
+              ? 'WORLD & GROUP BANNED'
+              : idWorldBan
+                ? 'WORLD BANNED'
+                : idGroupBan
+                  ? 'GROUP BANNED'
+                  : '';
+
+          return (
+          <div className={`relative flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-neo-bg/75 border shadow-sm ${idBan.banned ? 'border-rose-500/50' : 'border-neo-primary/35'}`}>
             <AnimatePresence>
               {showMoodPicker && (
                 <motion.div
@@ -367,7 +392,16 @@ const ChatList = ({ onOpenFindPeople }) => {
 
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">ID:</span>
-              <span className="text-xs font-mono font-bold text-neo-primary tracking-wider truncate">{user.phone}</span>
+              <span className={`text-xs font-mono font-bold tracking-wider truncate ${idBan.banned ? 'text-rose-400' : 'text-neo-primary'}`}>{user.phone}</span>
+              {idBadgeLabel && (
+                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider flex-shrink-0 border ${
+                  idBan.type === 'temporary'
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                    : 'bg-rose-500/25 border-rose-500/60 text-rose-200'
+                }`}>
+                  {idBadgeLabel}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -399,7 +433,8 @@ const ChatList = ({ onOpenFindPeople }) => {
               </motion.button>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Enable Push / System Notifications Banner */}
         {notifPermission === 'default' && !notifDismissed && (
@@ -467,47 +502,97 @@ const ChatList = ({ onOpenFindPeople }) => {
         </div>
       </div>
 
-      {/* 24h Status / Stories Strip */}
-      <div className="px-4 md:px-6 py-3 border-b border-neo-border bg-neo-surface/40 flex items-center gap-3 overflow-x-auto no-scrollbar flex-shrink-0">
-        {(() => {
-          const ownIndex = activeStories.findIndex((s) => s.owner._id === user?._id);
-          const hasOwn = ownIndex !== -1;
+      {/* Ban Notice or 24h Status / Stories Strip */}
+      {(() => {
+        const isAdmin = isSuperAdmin(user);
+        const accountBan = user && !isAdmin ? getAccountBanState(user) : { banned: false };
+        const isWorldBanned = !isAdmin && (Boolean(user?.worldChatBanned) || bannedWorldUserIds?.has(user?._id));
+        const isGroupBanned = !isAdmin && Boolean(user?.groupChatBanned);
+
+        if (accountBan.banned || isWorldBanned || isGroupBanned) {
           return (
-            <div className="flex flex-col items-center gap-1 flex-shrink-0 relative">
+            <div className="px-4 md:px-6 py-3 border-b border-rose-500/35 bg-rose-500/15 flex items-center justify-between gap-2.5 flex-shrink-0">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-rose-500/25 border border-rose-500/50 text-rose-300 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <Ban size={16} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-rose-200">
+                    {accountBan.banned
+                      ? accountBan.type === 'temporary'
+                        ? 'You Are Temporarily Banned'
+                        : 'You Are Permanently Banned'
+                      : isWorldBanned && isGroupBanned
+                        ? 'Banned From World & Group Chats'
+                        : isWorldBanned
+                          ? 'Banned From World Chat'
+                          : 'Banned From Group Chats'}
+                  </p>
+                  <p className="text-[11px] text-rose-100/90 leading-snug">
+                    {accountBan.banned
+                      ? `You are banned for: ${accountBan.reason || 'Policy violation'}${
+                          accountBan.type === 'temporary' && accountBan.expiresAtMs
+                            ? ` (until ${new Date(accountBan.expiresAtMs).toLocaleString()})`
+                            : ''
+                        }.`
+                      : isWorldBanned
+                        ? `You are banned for: ${user?.worldChatBanReason || 'World Chat safety violation'}.`
+                        : 'You are banned from sending or creating Group Chats by Admin.'}
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() =>
-                  hasOwn
-                    ? setStoryModal({ open: true, mode: 'view', index: ownIndex })
-                    : setStoryModal({ open: true, mode: 'create', index: 0 })
-                }
-                className={`relative w-12 h-12 rounded-full p-[2px] transition-transform active:scale-95 ${
-                  hasOwn
-                    ? 'bg-neo-primary'
-                    : 'border-2 border-dashed border-neo-border hover:border-neo-primary'
-                }`}
-                title={hasOwn ? 'View My Status' : 'Add 24h Status'}
+                onClick={openChatWith606}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[9px] font-black uppercase tracking-wider flex-shrink-0 shadow"
               >
-                <img
-                  src={user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || 'me'}`}
-                  alt="My Status"
-                  className="w-full h-full rounded-full object-cover bg-neo-bg border-2 border-neo-surface"
-                />
+                Ask 606
               </button>
-              <button
-                type="button"
-                onClick={() => setStoryModal({ open: true, mode: 'create', index: 0 })}
-                title="Update Status"
-                className="absolute bottom-4 right-0 w-5 h-5 rounded-full bg-rose-500 text-white border-2 border-neo-surface flex items-center justify-center shadow"
-              >
-                <Plus size={11} strokeWidth={3} />
-              </button>
-              <span className="text-[10px] font-semibold text-neo-text-dim truncate max-w-[54px]">
-                {hasOwn ? 'My Status' : 'Add Status'}
-              </span>
             </div>
           );
-        })()}
+        }
+
+        return (
+          <div className="px-4 md:px-6 py-3 border-b border-neo-border bg-neo-surface/40 flex items-center gap-3 overflow-x-auto no-scrollbar flex-shrink-0">
+            {(() => {
+              const ownIndex = activeStories.findIndex((s) => s.owner._id === user?._id);
+              const hasOwn = ownIndex !== -1;
+              return (
+                <div className="flex flex-col items-center gap-1 flex-shrink-0 relative">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      hasOwn
+                        ? setStoryModal({ open: true, mode: 'view', index: ownIndex })
+                        : setStoryModal({ open: true, mode: 'create', index: 0 })
+                    }
+                    className={`relative w-12 h-12 rounded-full p-[2px] transition-transform active:scale-95 ${
+                      hasOwn
+                        ? 'bg-neo-primary'
+                        : 'border-2 border-dashed border-neo-border hover:border-neo-primary'
+                    }`}
+                    title={hasOwn ? 'View My Status' : 'Add 24h Status'}
+                  >
+                    <img
+                      src={user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || 'me'}`}
+                      alt="My Status"
+                      className="w-full h-full rounded-full object-cover bg-neo-bg border-2 border-neo-surface"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStoryModal({ open: true, mode: 'create', index: 0 })}
+                    title="Update Status"
+                    className="absolute bottom-4 right-0 w-5 h-5 rounded-full bg-rose-500 text-white border-2 border-neo-surface flex items-center justify-center shadow"
+                  >
+                    <Plus size={11} strokeWidth={3} />
+                  </button>
+                  <span className="text-[10px] font-semibold text-neo-text-dim truncate max-w-[54px]">
+                    {hasOwn ? 'My Status' : 'Add Status'}
+                  </span>
+                </div>
+              );
+            })()}
 
         {activeStories
           .filter((s) => s.owner._id !== user?._id)
@@ -541,7 +626,9 @@ const ChatList = ({ onOpenFindPeople }) => {
               </motion.button>
             );
           })}
-      </div>
+          </div>
+        );
+      })()}
 
       {/* Chat List */}
       <div className="flex-1 overflow-y-auto px-3 md:px-4 py-2 space-y-1.5 custom-scrollbar">
@@ -564,6 +651,8 @@ const ChatList = ({ onOpenFindPeople }) => {
 
               const typingEntries = !isHardBlockedByOther && chat.typing ? Object.entries(chat.typing) : [];
               const activeTyper = typingEntries.find(([uid, ts]) => uid !== user._id && typeof ts === 'number' && nowMs - ts < 5000);
+              const myBan = !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+              const isLockedNon606 = myBan.banned && (chat.isGroup || !isPrimarySupport606(other));
 
               return (
                 <motion.div
@@ -724,7 +813,11 @@ const ChatList = ({ onOpenFindPeople }) => {
                         )}
                       </div>
 
-                      {unreadCount > 0 && (
+                      {isLockedNon606 ? (
+                        <span className="flex-shrink-0 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black uppercase">
+                          Only 606
+                        </span>
+                      ) : unreadCount > 0 && (
                         <motion.div
                           initial={{ scale: 0.7 }}
                           animate={{ scale: 1 }}

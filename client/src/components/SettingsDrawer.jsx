@@ -66,7 +66,7 @@ const SettingsItem = ({ icon: Icon, title, description, onClick, rightElement })
 );
 
 const SettingsDrawer = ({ isOpen, onClose }) => {
-  const { user, logout, updateSettings, allThemes = themes } = useChat();
+  const { user, logout, updateSettings, allThemes = themes, allUsersMap } = useChat();
   const [view, setView] = useState('main'); // main, profile, account, privacy, chats, features
   const [name, setName] = useState(user?.username || '');
   const [avatar, setAvatar] = useState(user?.avatar || '');
@@ -93,9 +93,32 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const [blueIdError, setBlueIdError] = useState('');
   const fileInputRef = useRef();
 
-  const blueIdStatus = getBlueIdStatus(user);
-  const verificationMeta = getVerificationMeta(user);
-  const isBlueVerified = hasBlueId(user);
+  const effectiveBadgeUser = user?._id && allUsersMap?.has(user._id)
+    ? { ...user, ...allUsersMap.get(user._id) }
+    : user;
+  const blueIdStatus = getBlueIdStatus(effectiveBadgeUser);
+  const verificationMeta = getVerificationMeta(effectiveBadgeUser);
+  const isBlueVerified = hasBlueId(effectiveBadgeUser);
+
+  const badgeToneMap = {
+    blue: {
+      cardCls: 'bg-blue-500/10 border-blue-500/30',
+      textCls: 'text-blue-400',
+      pillCls: 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+    },
+    red: {
+      cardCls: 'bg-rose-500/10 border-rose-500/30',
+      textCls: 'text-rose-400',
+      pillCls: 'bg-rose-500/20 text-rose-400 border-rose-500/30'
+    },
+    green: {
+      cardCls: 'bg-emerald-500/10 border-emerald-500/30',
+      textCls: 'text-emerald-400',
+      pillCls: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+    }
+  };
+  const activeBadgeTone = badgeToneMap[verificationMeta?.type] || badgeToneMap.blue;
+  const activeBadgeLabel = verificationMeta ? `${verificationMeta.shortLabel} ID` : 'Verification ID';
 
   // Account settings
   const [secondaryPhone, setSecondaryPhone] = useState(user?.secondaryPhone || '');
@@ -351,19 +374,19 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
     {
       id: 'blueId',
       icon: CheckCircle2,
-      title: 'Blue ID Verification',
-      description: blueIdStatus === 'approved'
-        ? 'Verified blue badge active on your profile'
+      title: isBlueVerified ? `${activeBadgeLabel} Verification` : 'Verification ID',
+      description: isBlueVerified
+        ? `Verified ${verificationMeta?.shortLabel || 'Blue'} badge active (${verificationMeta?.label || 'Verified User'})`
         : blueIdStatus === 'pending'
-          ? 'Application pending backend review'
+          ? 'Application pending admin review'
           : blueIdStatus === 'rejected'
             ? 'Application disagreed — tap to re-apply'
-            : 'Apply for verified Blue ID badge',
+            : 'Apply for Blue, Red, or Green ID badge',
       rightElement: (
         <span
           className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider flex-shrink-0 ${
-            blueIdStatus === 'approved'
-              ? 'bg-blue-500/20 text-blue-400'
+            isBlueVerified
+              ? activeBadgeTone.pillCls
               : blueIdStatus === 'pending'
                 ? 'bg-amber-500/20 text-amber-300'
                 : blueIdStatus === 'rejected'
@@ -371,8 +394,8 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   : 'bg-neo-primary/15 text-neo-primary'
           }`}
         >
-          {blueIdStatus === 'approved'
-            ? 'Verified'
+          {isBlueVerified
+            ? activeBadgeLabel
             : blueIdStatus === 'pending'
               ? 'Pending'
               : blueIdStatus === 'rejected'
@@ -1333,18 +1356,18 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
             exit={{ opacity: 0, x: 20 }}
             className="flex-1 h-full flex flex-col min-h-0"
           >
-            {renderHeader('Blue ID')}
+            {renderHeader(isBlueVerified ? activeBadgeLabel : 'Verification ID')}
             <div className="flex-1 min-h-0 overflow-y-auto p-6 md:p-8 custom-scrollbar pb-24 overscroll-y-contain space-y-6">
               {/* Preview Badge Card */}
               <div className="p-5 rounded-3xl bg-neo-surface/70 border border-neo-border space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-black uppercase tracking-[0.25em] text-neo-text-dim">
-                    Blue ID Preview
+                    {isBlueVerified ? `${activeBadgeLabel} Preview` : 'Verification Preview'}
                   </span>
                   <span
                     className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                      blueIdStatus === 'approved'
-                        ? 'bg-blue-500/20 text-blue-400'
+                      isBlueVerified
+                        ? activeBadgeTone.pillCls
                         : blueIdStatus === 'pending'
                           ? 'bg-amber-500/20 text-amber-300'
                           : blueIdStatus === 'rejected'
@@ -1352,7 +1375,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                             : 'bg-neo-bg text-neo-text-dim'
                     }`}
                   >
-                    {blueIdStatus === 'approved'
+                    {isBlueVerified
                       ? 'Approved'
                       : blueIdStatus === 'pending'
                         ? 'Pending'
@@ -1370,24 +1393,26 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   <div className="min-w-0 flex-1">
                     <div className="inline-flex items-center gap-1.5 bg-white px-2.5 py-0.5 rounded-lg shadow-sm max-w-full">
                       <span className="font-bold text-sm text-black truncate">{user?.username || 'Cosmify User'}</span>
-                      <VerificationBadge user={user} badgeType={verificationMeta?.type || 'blue'} size={14} />
+                      <VerificationBadge user={effectiveBadgeUser} badgeType={verificationMeta?.type || requestedBadgeTier || 'blue'} size={14} />
                     </div>
                     <p className="text-[11px] text-neo-text-dim mt-1 truncate">ID: {user?.phone || 'N/A'}</p>
                   </div>
                 </div>
               </div>
 
-              {blueIdStatus === 'approved' && (
-                <div className="p-6 rounded-3xl bg-blue-500/10 border border-blue-500/30 space-y-3">
-                  <div className="flex items-center gap-3 text-blue-400">
+              {isBlueVerified && (
+                <div className={`p-6 rounded-3xl border space-y-3 ${activeBadgeTone.cardCls}`}>
+                  <div className={`flex items-center gap-3 ${activeBadgeTone.textCls}`}>
                     <CheckCircle2 size={24} />
                     <div>
-                      <h3 className="text-sm font-black uppercase tracking-wider">Blue ID Active</h3>
-                      <p className="text-xs text-neo-text-dim">Approved in backend</p>
+                      <h3 className="text-sm font-black uppercase tracking-wider">{activeBadgeLabel} Active</h3>
+                      <p className="text-xs text-neo-text-dim">
+                        {verificationMeta?.description || 'Approved by Admin'}
+                      </p>
                     </div>
                   </div>
                   <p className="text-xs text-neo-text leading-relaxed">
-                    Your verified Blue ID badge is now visible next to your name across Chats, Find People, World Chat, and Contact Info.
+                    Your verified {activeBadgeLabel} badge ({verificationMeta?.label || 'Verified User'}) is now visible next to your name across Chats, Find People, World Chat, and Contact Info.
                   </p>
                 </div>
               )}
@@ -1452,7 +1477,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       {blueIdStatus === 'rejected' ? 'Re-Apply for Verification' : 'Apply for Verification ID'}
                     </h3>
                     <p className="text-xs text-neo-text-dim mt-1 leading-relaxed">
-                      Choose Blue (Users), Red (Celebs / Popular), or Green (Special Persons). Applications stay Pending until approved by ID 606 or 1234567890.
+                      Choose Blue (Users), Red (Celebs / Popular), or Green (Special Persons). Applications stay Pending until approved by ID 606.
                     </p>
                   </div>
 
@@ -1504,7 +1529,9 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                     disabled={blueIdSubmitting}
                     className="w-full py-3.5 rounded-2xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-black uppercase tracking-widest shadow-lg shadow-blue-500/20 disabled:opacity-50 transition-all"
                   >
-                    {blueIdSubmitting ? 'Submitting...' : 'Apply for Blue ID'}
+                    {blueIdSubmitting
+                      ? 'Submitting...'
+                      : `Apply for ${VERIFICATION_BADGES[requestedBadgeTier]?.shortLabel || 'Blue'} ID`}
                   </button>
                 </div>
               )}
@@ -1548,15 +1575,19 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       <div className="flex flex-col relative z-10">
                         <span className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] mb-1">Protocol Type</span>
                         <span className={`text-[13px] font-black uppercase italic tracking-wider ${verificationMeta ? verificationMeta.iconClass.split(' ')[0] : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
-                          {verificationMeta ? verificationMeta.description.toUpperCase() : blueIdStatus === 'pending' ? 'BLUE ID PENDING' : 'STANDARD FREQUENCY'}
+                          {verificationMeta ? verificationMeta.description.toUpperCase() : blueIdStatus === 'pending' ? 'VERIFICATION PENDING' : 'STANDARD FREQUENCY'}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setView('blueId')}
-                        className="px-3 py-1.5 rounded-xl bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[10px] font-black uppercase tracking-wider hover:bg-blue-500/25 transition-colors flex-shrink-0"
+                        className={`px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors flex-shrink-0 ${
+                          isBlueVerified
+                            ? activeBadgeTone.pillCls
+                            : 'bg-blue-500/15 text-blue-400 border-blue-500/30 hover:bg-blue-500/25'
+                        }`}
                       >
-                        {isBlueVerified ? 'Active' : blueIdStatus === 'pending' ? 'Pending' : 'Apply Blue ID'}
+                        {isBlueVerified ? `${activeBadgeLabel} Active` : blueIdStatus === 'pending' ? 'Pending' : 'Apply Badge'}
                       </button>
                     </div>
                   </div>

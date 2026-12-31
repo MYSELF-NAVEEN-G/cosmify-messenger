@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { auth, db, isFirebaseConfigured } from '../firebase';
 import { onAuthStateChanged, signOut, getRedirectResult } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, deleteDoc, deleteField, serverTimestamp, collection, query, orderBy, limit } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, addDoc, getDocs, deleteDoc, deleteField, serverTimestamp, collection, query, orderBy, limit, where } from 'firebase/firestore';
 import {
   themes,
   playNotificationChime,
@@ -12,6 +12,7 @@ import {
   WORLD_CHAT_CONVERSATION_ID,
   WORLD_CHAT_MAX_WARNINGS,
   ADMIN_MOD_ID,
+  getAccountBanState,
   isModerator606,
   isSuperAdmin
 } from '../utils/worldModeration';
@@ -50,6 +51,8 @@ export const ChatProvider = ({ children }) => {
   const mutedChatsRef = useRef([]);
   const archivedChatsRef = useRef([]);
   const blockedUsersRef = useRef([]);
+  const welcomedUidRef = useRef('');
+  const notifiedBanKeyRef = useRef('');
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?._id || null;
@@ -464,8 +467,23 @@ export const ChatProvider = ({ children }) => {
 
         allUserDocs.forEach(({ id, data }) => {
           const ov = mergedOverrides[id];
-          const useOverride = ov && Number(ov.updatedAtMs || 0) >= Number(data?.adminOverrideAppliedAtMs || 0);
-          const merged = useOverride ? { ...data, ...ov } : { ...data };
+          const merged = { ...data };
+          if (ov) {
+            if ('accountBan' in ov) merged.accountBan = ov.accountBan;
+            if ('isBanned' in ov) merged.isBanned = ov.isBanned;
+            if ('groupChatBanned' in ov) merged.groupChatBanned = ov.groupChatBanned;
+            if ('worldChatBanned' in ov) merged.worldChatBanned = ov.worldChatBanned;
+            if ('worldChatBanReason' in ov) merged.worldChatBanReason = ov.worldChatBanReason;
+            if ('worldChatBannedAtMs' in ov) merged.worldChatBannedAtMs = ov.worldChatBannedAtMs;
+            if ('worldChatWarnings' in ov) merged.worldChatWarnings = ov.worldChatWarnings;
+            if ('adminBanNoticeSentAtMs' in ov) merged.adminBanNoticeSentAtMs = ov.adminBanNoticeSentAtMs;
+            if (Number(ov.updatedAtMs || 0) >= Number(data?.adminOverrideAppliedAtMs || 0)) {
+              if ('verificationBadge' in ov) merged.verificationBadge = ov.verificationBadge;
+              if ('requestedVerificationBadge' in ov) merged.requestedVerificationBadge = ov.requestedVerificationBadge;
+              if ('blueIdStatus' in ov) merged.blueIdStatus = ov.blueIdStatus;
+              if ('isPremium' in ov) merged.isPremium = ov.isPremium;
+            }
+          }
 
           // Clear expired temporary ban automatically in derived directory view
           if (
@@ -481,7 +499,7 @@ export const ChatProvider = ({ children }) => {
           const banned = Boolean(merged?.worldChatBanned);
           const bannedAtMs = Number(merged?.worldChatBannedAtMs || 0);
           const unblockedAtMs = Number(unblockedMap[id] || 0);
-          const overrideClearedWorld = useOverride && ov.worldChatBanned === false;
+          const overrideClearedWorld = Boolean(ov && ov.worldChatBanned === false);
           const isStillBanned = banned && !(unblockedAtMs > bannedAtMs) && !overrideClearedWorld;
           if (isStillBanned) {
             bannedSet.add(id);
@@ -522,6 +540,34 @@ export const ChatProvider = ({ children }) => {
     [allUsers]
   );
 
+  const effectiveUser = useMemo(() => {
+    if (!user) return user;
+    const fromDir = user._id ? allUsersMap.get(user._id) : null;
+    const ov = user._id ? adminOverridesMap[user._id] : null;
+    const base = fromDir ? { ...user, ...fromDir } : { ...user };
+    if (ov) {
+      if ('accountBan' in ov) base.accountBan = ov.accountBan;
+      if ('isBanned' in ov) base.isBanned = ov.isBanned;
+      if ('groupChatBanned' in ov) base.groupChatBanned = ov.groupChatBanned;
+      if ('worldChatBanned' in ov) base.worldChatBanned = ov.worldChatBanned;
+      if ('worldChatBanReason' in ov) base.worldChatBanReason = ov.worldChatBanReason;
+      if ('worldChatBannedAtMs' in ov) base.worldChatBannedAtMs = ov.worldChatBannedAtMs;
+      if ('worldChatWarnings' in ov) base.worldChatWarnings = ov.worldChatWarnings;
+      if ('adminBanNoticeSentAtMs' in ov) base.adminBanNoticeSentAtMs = ov.adminBanNoticeSentAtMs;
+      if (Number(ov.updatedAtMs || 0) >= Number(base.adminOverrideAppliedAtMs || 0)) {
+        if ('verificationBadge' in ov) base.verificationBadge = ov.verificationBadge;
+        if ('requestedVerificationBadge' in ov) base.requestedVerificationBadge = ov.requestedVerificationBadge;
+        if ('blueIdStatus' in ov) base.blueIdStatus = ov.blueIdStatus;
+        if ('isPremium' in ov) base.isPremium = ov.isPremium;
+      }
+    }
+    if (base.accountBan?.type === 'temporary' && Number(base.accountBan.expiresAtMs || 0) <= Date.now()) {
+      base.accountBan = null;
+      base.isBanned = false;
+    }
+    return base;
+  }, [user, allUsersMap, adminOverridesMap]);
+
   // Self-sync user profile if ID 606 approved World Chat unblock or 606/1234567890 applied an admin override
   useEffect(() => {
     if (!user?._id || !db) return;
@@ -550,6 +596,7 @@ export const ChatProvider = ({ children }) => {
       if ('groupChatBanned' in ov) patch.groupChatBanned = ov.groupChatBanned;
       if ('worldChatBanned' in ov) patch.worldChatBanned = ov.worldChatBanned;
       if ('worldChatWarnings' in ov) patch.worldChatWarnings = ov.worldChatWarnings;
+      if ('adminBanNoticeSentAtMs' in ov) patch.adminBanNoticeSentAtMs = ov.adminBanNoticeSentAtMs;
       patch.adminOverrideAppliedAtMs = ovTs;
     }
 
@@ -911,7 +958,249 @@ export const ChatProvider = ({ children }) => {
     } catch {
       // Target user profile will auto-sync via adminOverridesMap on next snapshot
     }
+
+    // If ID 606 issued an account ban, immediately send an official DM notice to the banned user
+    if ('accountBan' in action && action.accountBan && String(user.phone || '').trim() === ADMIN_MOD_ID && targetUserId !== user._id) {
+      try {
+        const q = query(collection(db, 'conversations'), where('participantIds', 'array-contains', user._id));
+        const snap = await getDocs(q);
+        let convId = '';
+        let prevUnread = 0;
+        snap.forEach((d) => {
+          const data = d.data();
+          if (!data.isGroup && data.participantIds?.includes(targetUserId)) {
+            convId = d.id;
+            prevUnread = data.unreadCounts?.[targetUserId] || 0;
+          }
+        });
+
+        const banText = `🚫 Account ${action.accountBan.type === 'temporary' ? 'Temporarily Banned' : 'Permanently Banned'}: ${action.accountBan.reason || 'Policy violation'}.\n\nRight now you can ONLY chat with ID 606. Reply here explaining the reason for your ban and what you did to request an unban.`;
+
+        if (!convId) {
+          const created = await addDoc(collection(db, 'conversations'), {
+            isGroup: false,
+            participantIds: [user._id, targetUserId],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            unreadCounts: { [user._id]: 0, [targetUserId]: 1 },
+            lastMessage: { text: banText, senderId: user._id, status: 'sent', createdAt: serverTimestamp() }
+          });
+          convId = created.id;
+        } else {
+          await setDoc(
+            doc(db, 'conversations', convId),
+            {
+              updatedAt: serverTimestamp(),
+              unreadCounts: { [targetUserId]: prevUnread + 1 },
+              lastMessage: { text: banText, senderId: user._id, status: 'sent', createdAt: serverTimestamp() }
+            },
+            { merge: true }
+          );
+        }
+
+        await addDoc(collection(db, 'messages'), {
+          conversationId: convId,
+          senderId: user._id,
+          text: banText,
+          type: 'text',
+          status: 'sent',
+          isSystem606Notice: true,
+          readBy: [user._id],
+          createdAt: serverTimestamp()
+        });
+
+        const updatedWithNotice = {
+          ...nextAdminOverrides,
+          [targetUserId]: { ...fields, adminBanNoticeSentAtMs: action.accountBan.atMs || nowMs }
+        };
+        await setDoc(doc(db, 'users', user._id), { adminOverrides: updatedWithNotice }, { merge: true });
+      } catch (err) {
+        console.warn('Could not send 606 ban notice DM:', err);
+      }
+    }
   }, [user, adminOverridesMap]);
+
+  const ensureConversationWith606 = useCallback(async () => {
+    if (!user?._id || !db) return null;
+    let target606 = mod606User;
+    if (!target606?._id) {
+      const snap606 = await getDocs(query(collection(db, 'users'), where('phone', '==', ADMIN_MOD_ID)));
+      if (!snap606.empty) {
+        const d = snap606.docs[0];
+        target606 = { _id: d.id, ...d.data() };
+      }
+    }
+    if (!target606?._id || target606._id === user._id) return null;
+
+    const existing = chatsRef.current.find((c) => !c.isGroup && c.participantIds?.includes(target606._id));
+    if (existing) return { chat: existing, modUser: target606 };
+
+    const snap = await getDocs(query(collection(db, 'conversations'), where('participantIds', 'array-contains', user._id)));
+    let foundChat = null;
+    snap.forEach((d) => {
+      const data = d.data();
+      if (!data.isGroup && data.participantIds?.includes(target606._id)) {
+        foundChat = { _id: d.id, ...data, otherParticipant: target606 };
+      }
+    });
+    if (foundChat) return { chat: foundChat, modUser: target606 };
+
+    const newChat = {
+      isGroup: false,
+      participantIds: [user._id, target606._id],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      unreadCounts: { [user._id]: 0, [target606._id]: 0 },
+      lastMessage: {
+        text: 'Cosmify Support (ID 606)',
+        senderId: target606._id,
+        createdAt: serverTimestamp()
+      }
+    };
+    const docRef = await addDoc(collection(db, 'conversations'), newChat);
+    return { chat: { _id: docRef.id, ...newChat, otherParticipant: target606 }, modUser: target606 };
+  }, [user?._id, mod606User]);
+
+  const openChatWith606 = useCallback(async () => {
+    const res = await ensureConversationWith606();
+    if (res?.chat) {
+      setSelectedChat(res.chat);
+      return res.chat;
+    }
+    return null;
+  }, [ensureConversationWith606]);
+
+  // Auto-message new users from ID 606 with brief features, rules & support note
+  useEffect(() => {
+    if (
+      !user?._id ||
+      !db ||
+      !user.profileComplete ||
+      user.welcome606Sent ||
+      isSuperAdmin(user) ||
+      !mod606User?._id ||
+      user._id === mod606User._id
+    ) {
+      return;
+    }
+    if (welcomedUidRef.current === user._id) return;
+    welcomedUidRef.current = user._id;
+
+    (async () => {
+      try {
+        await setDoc(doc(db, 'users', user._id), { welcome606Sent: true }, { merge: true });
+        setUser((prev) => (prev ? { ...prev, welcome606Sent: true } : prev));
+
+        const res = await ensureConversationWith606();
+        if (!res?.chat?._id) return;
+
+        const welcomeText =
+          `👋 Welcome to Cosmify! You are connected with Official Admin & Support (ID 606).\n\n` +
+          `✨ Key Features:\n` +
+          `• Private & Group Chats, Audio/Video Calls, Stickers, Doodles & 9 Arcade Games\n` +
+          `• World Chat (Global public room shielded by all-language AI Moderation)\n` +
+          `• Theme Studio (Apply celeb/hero themes or publish 1 custom theme for all users)\n` +
+          `• Verification Badges (Blue, Red & Green) & Full Privacy Controls\n\n` +
+          `🛡️ Rules to Follow:\n` +
+          `• No bad words, harassment, or unsafe photos in World Chat (ban after 2 warnings)\n` +
+          `• Never share mobile numbers or spam links in World Chat\n` +
+          `• Only ID 606 reviews unblock appeals, bans & badge requests\n\n` +
+          `💬 Need help, have any query, or want an update/modification? Message ID 606 right here anytime!`;
+
+        await addDoc(collection(db, 'messages'), {
+          conversationId: res.chat._id,
+          senderId: user._id,
+          displayAs606: true,
+          senderName: res.modUser?.username || 'Cosmify Support (606)',
+          senderAvatar: res.modUser?.avatar || '',
+          text: welcomeText,
+          type: 'text',
+          status: 'sent',
+          isSystem606Notice: true,
+          readBy: [user._id],
+          createdAt: serverTimestamp()
+        });
+
+        await setDoc(
+          doc(db, 'conversations', res.chat._id),
+          {
+            updatedAt: serverTimestamp(),
+            unreadCounts: { [user._id]: 1 },
+            lastMessage: {
+              text: '👋 Welcome to Cosmify! Features & Rules from ID 606',
+              senderId: res.modUser._id,
+              status: 'sent',
+              createdAt: serverTimestamp()
+            }
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Auto welcome 606 DM skipped:', err);
+      }
+    })();
+  }, [user, mod606User?._id, ensureConversationWith606]);
+
+  // Auto-message account-banned user from ID 606 & switch/open 606 appeal chat automatically
+  useEffect(() => {
+    if (!effectiveUser?._id || !db || isSuperAdmin(effectiveUser) || !mod606User?._id || effectiveUser._id === mod606User._id) return;
+    const banState = getAccountBanState(effectiveUser);
+    if (!banState.banned) return;
+
+    const banAtMs = Number(effectiveUser?.accountBan?.atMs || 1);
+    const alreadySentByAdmin = Number(effectiveUser?.adminBanNoticeSentAtMs || 0) >= banAtMs;
+    const alreadyNotified = Number(effectiveUser?.notifiedBanAtMs || 0) >= banAtMs;
+    const guardKey = `${effectiveUser._id}:${banAtMs}`;
+
+    (async () => {
+      try {
+        const res = await ensureConversationWith606();
+        if (!res?.chat?._id) return;
+
+        if (!alreadySentByAdmin && !alreadyNotified && notifiedBanKeyRef.current !== guardKey) {
+          notifiedBanKeyRef.current = guardKey;
+          await setDoc(doc(db, 'users', effectiveUser._id), { notifiedBanAtMs: banAtMs }, { merge: true }).catch(() => {});
+          setUser((prev) => (prev ? { ...prev, notifiedBanAtMs: banAtMs } : prev));
+
+          const banMsg = `🚫 Your account is ${banState.type === 'temporary' ? 'temporarily banned' : 'permanently banned'}${banState.reason ? ` (${banState.reason})` : ''}.\n\nYou can ONLY chat with ID 606 right now. Tell 606 the reason for your ban and what you did to request unban permission.`;
+          await addDoc(collection(db, 'messages'), {
+            conversationId: res.chat._id,
+            senderId: effectiveUser._id,
+            displayAs606: true,
+            senderName: res.modUser?.username || 'Cosmify Support (606)',
+            senderAvatar: res.modUser?.avatar || '',
+            text: banMsg,
+            type: 'text',
+            status: 'sent',
+            isSystem606Notice: true,
+            readBy: [effectiveUser._id],
+            createdAt: serverTimestamp()
+          });
+
+          await setDoc(
+            doc(db, 'conversations', res.chat._id),
+            {
+              updatedAt: serverTimestamp(),
+              unreadCounts: { [effectiveUser._id]: 1 },
+              lastMessage: {
+                text: '🚫 Account Banned · Only chat with ID 606',
+                senderId: res.modUser._id,
+                status: 'sent',
+                createdAt: serverTimestamp()
+              }
+            },
+            { merge: true }
+          );
+        }
+
+        if (!selectedChatIdRef.current || selectedChatIdRef.current !== res.chat._id) {
+          setSelectedChat(res.chat);
+        }
+      } catch (err) {
+        console.warn('Auto ban 606 DM skipped:', err);
+      }
+    })();
+  }, [effectiveUser, mod606User?._id, ensureConversationWith606]);
 
   const logout = useCallback(async () => {
     try {
@@ -934,7 +1223,7 @@ export const ChatProvider = ({ children }) => {
   return (
     <ChatContext.Provider
       value={{
-        user,
+        user: effectiveUser,
         setUser,
         loading,
         selectedChat,
@@ -962,6 +1251,7 @@ export const ChatProvider = ({ children }) => {
         issueWorldChatViolation,
         unblockWorldChatUser,
         adminApplyUserAction,
+        openChatWith606,
         logout
       }}
     >

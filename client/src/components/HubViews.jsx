@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { ARCADE_GAMES, createGamePayload } from '../utils/games';
 import { BLOCKED_AVATAR_URL, getChatBlockState, hasBlueId } from '../utils/chatActions';
+import { getAccountBanState, isPrimarySupport606, isSuperAdmin } from '../utils/worldModeration';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
 import VerificationBadge from './VerificationBadge';
@@ -112,6 +113,11 @@ export const FindPeopleHub = ({ onSwitchToChat }) => {
 
   const handleStartChat = async (targetUser) => {
     if (!user?._id || !targetUser?._id) return;
+    const banState = !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+    if (banState.banned && !isPrimarySupport606(targetUser)) {
+      alert('Your account is banned. You can only message ID 606.');
+      return;
+    }
     try {
       const existing = chats.find((c) => !c.isGroup && c.participantIds?.includes(targetUser._id));
       if (existing) {
@@ -947,6 +953,15 @@ export const ArcadeHub = ({ onSwitchToChat }) => {
 
   const sendArcadeGame = async (gameType) => {
     if (!effectiveTarget?._id || !user?._id) return;
+    const banState = !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
+    if (banState.banned && (effectiveTarget.isGroup || !isPrimarySupport606(effectiveTarget.otherParticipant))) {
+      alert('Your account is banned. You can only message ID 606.');
+      return;
+    }
+    if (effectiveTarget.isGroup && user?.groupChatBanned && !isSuperAdmin(user)) {
+      alert('You are banned from Group Chats.');
+      return;
+    }
     setLaunching(gameType);
     try {
       const { gamePayload, previewLabel } = createGamePayload(gameType, user);

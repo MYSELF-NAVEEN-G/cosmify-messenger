@@ -78,7 +78,7 @@ const CreateGroupDrawer = ({ isOpen, onClose }) => {
 
   const handleCreate = async () => {
     if (user?.groupChatBanned) {
-      setError('You are banned from Group Chats by Cosmify Admin (ID 606 / 1234567890).');
+      setError('You are banned from Group Chats by Cosmify Admin (ID 606).');
       return;
     }
     if (!groupName.trim()) { setError('Please enter a group name.'); return; }

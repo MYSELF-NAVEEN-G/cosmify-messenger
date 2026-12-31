@@ -489,6 +489,14 @@ export const WORLD_CHAT_MAX_WARNINGS = 2;
 export const ADMIN_MOD_ID = '606';
 export const SUPER_ADMIN_IDS = new Set(['606', '1234567890']);
 
+export const isPrimarySupport606 = (u) => {
+  if (!u) return false;
+  return (
+    String(u.phone || '').trim() === ADMIN_MOD_ID ||
+    String(u.secondaryPhone || '').trim() === ADMIN_MOD_ID
+  );
+};
+
 export const isSuperAdmin = (u) => {
   if (!u) return false;
   return (
