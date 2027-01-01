@@ -37,6 +37,7 @@ import { uploadImageWithFallback } from '../utils/mediaUpload';
 import ThemeSelector from './ThemeSelector';
 import WallpaperPicker from './WallpaperPicker';
 import VerificationBadge from './VerificationBadge';
+import PinLockModal from './PinLockModal';
 import { themes, wallpapers, nameColors, soundStyles, playNotificationChime, getThemeSettingsPatch } from '../utils/themes';
 import { isNumberUnique } from '../utils/NumberGenerator';
 import { toggleUserBlock, getBlueIdStatus, getVerificationMeta, hasBlueId, VERIFICATION_BADGES } from '../utils/chatActions';
@@ -87,6 +88,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
   const [showSettingsSearch, setShowSettingsSearch] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [copiedId, setCopiedId] = useState(false);
+  const [pinModal, setPinModal] = useState({ open: false, mode: 'setup', onAfterVerify: null });
   const [blueIdReason, setBlueIdReason] = useState(user?.blueIdReason || '');
   const [requestedBadgeTier, setRequestedBadgeTier] = useState(user?.requestedVerificationBadge || 'blue');
   const [blueIdSubmitting, setBlueIdSubmitting] = useState(false);
@@ -320,16 +322,16 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
 
   const renderHeader = (title, backTo = 'main') => (
     <div className="bg-neo-surface border-b border-neo-border flex-shrink-0">
-      <div className="h-[84px] flex items-center px-6">
-        <div className="flex items-center gap-4 text-neo-text w-full">
+      <div className="h-[72px] flex items-center px-5">
+        <div className="flex items-center gap-3.5 text-neo-text w-full">
           <button
             type="button"
             onClick={() => backTo === 'close' ? onClose() : setView(backTo)}
             className="hover:bg-neo-text/10 p-2 rounded-full transition-colors text-neo-text"
           >
-            <ArrowLeft size={24} />
+            <ArrowLeft size={22} />
           </button>
-          <h2 className="text-[20px] font-black uppercase italic tracking-tighter text-neo-text flex-1">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-neo-text flex-1">{title}</h2>
           {view === 'main' && (
             <button
               type="button"
@@ -433,15 +435,15 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
           >
             {renderHeader('Settings', 'close')}
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pt-4 pb-20 overscroll-y-contain">
-              <button type="button" onClick={() => setView('profile')} className="w-full flex items-center gap-5 px-6 py-5 hover:bg-neo-surface transition-colors group mb-3 border-b border-neo-border">
-                <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-neo-purple/40 shadow-[0_0_15px_rgba(157,80,187,0.2)]">
+              <button type="button" onClick={() => setView('profile')} className="w-full flex items-center gap-4 px-6 py-4 hover:bg-neo-surface transition-colors group mb-2 border-b border-neo-border">
+                <div className="w-14 h-14 rounded-full overflow-hidden border border-neo-border">
                   <img src={user?.avatar} alt="Profile" className="w-full h-full object-cover" />
                 </div>
                 <div className="flex-1 text-left min-w-0">
-                  <h3 className="text-[18px] text-neo-text font-bold tracking-tight truncate">{user?.username}</h3>
-                  <p className="text-[13px] text-neo-text-dim font-light truncate">{user?.bio || 'Available'}</p>
+                  <h3 className="text-base text-neo-text font-semibold tracking-tight truncate">{user?.username}</h3>
+                  <p className="text-xs text-neo-text-dim truncate">{user?.bio || 'Available'}</p>
                 </div>
-                <ChevronRight size={20} className="text-neo-text-dim group-hover:text-neo-purple transition-colors" />
+                <ChevronRight size={19} className="text-neo-text-dim group-hover:text-neo-primary transition-colors" />
               </button>
 
               <div className="flex flex-col">
@@ -485,30 +487,30 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                 )}
               </div>
 
-              <div className="mt-10 px-6 pb-16">
+              <div className="mt-8 px-6 pb-16">
                 {!confirmLogout ? (
                   <button
                     type="button"
                     onClick={() => setConfirmLogout(true)}
-                    className="w-full flex items-center justify-center gap-3 py-4 bg-neo-pink/5 hover:bg-neo-pink/10 text-neo-pink rounded-2xl transition-all border border-neo-pink/20 hover:border-neo-pink/40 font-bold uppercase tracking-widest text-[11px] italic"
+                    className="w-full flex items-center justify-center gap-2.5 py-3.5 bg-neo-pink/10 hover:bg-neo-pink/15 text-neo-pink rounded-xl transition-colors border border-neo-pink/25 font-medium text-sm"
                   >
-                    <LogOut size={18} /> Sign Out
+                    <LogOut size={17} /> Sign Out
                   </button>
                 ) : (
-                  <div className="rounded-2xl border border-neo-pink/40 bg-neo-pink/10 p-4 space-y-3">
-                    <p className="text-neo-pink text-xs font-bold text-center uppercase tracking-widest">Sign out of Cosmify?</p>
+                  <div className="rounded-2xl border border-neo-pink/35 bg-neo-pink/10 p-4 space-y-3">
+                    <p className="text-neo-pink text-sm font-medium text-center">Sign out of Cosmify?</p>
                     <div className="flex gap-3">
                       <button
                         type="button"
                         onClick={() => setConfirmLogout(false)}
-                        className="flex-1 py-2.5 rounded-xl border border-neo-border text-neo-text-dim text-xs font-bold uppercase tracking-widest hover:bg-neo-surface transition-colors"
+                        className="flex-1 py-2.5 rounded-xl border border-neo-border text-neo-text-dim text-xs font-medium hover:bg-neo-surface transition-colors"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="flex-1 py-2.5 rounded-xl bg-neo-pink text-white text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity"
+                        className="flex-1 py-2.5 rounded-xl bg-neo-pink text-white text-xs font-semibold hover:opacity-90 transition-opacity"
                       >
                         Sign Out
                       </button>
@@ -539,7 +541,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   accept="image/*"
                   onChange={handleAvatarUpload}
                 />
-                <div className="w-40 h-40 rounded-full overflow-hidden border-4 border-neo-purple shadow-[0_0_30px_rgba(157,80,187,0.3)] bg-neo-surface relative">
+                <div className="w-36 h-36 rounded-full overflow-hidden border-2 border-neo-border bg-neo-surface relative">
                   <img src={avatar} alt="Profile" className={`w-full h-full object-cover ${isUploadingAvatar ? 'opacity-30' : ''}`} />
                   {isUploadingAvatar && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -597,29 +599,29 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   type="button"
                   onClick={() => handleUpdateField('avatar', avatar)}
                   disabled={loading}
-                  className="mb-8 px-8 py-3 bg-neo-purple text-white rounded-full text-xs font-black uppercase tracking-widest shadow-[0_0_20px_rgba(157,80,187,0.4)] hover:scale-105 disabled:opacity-50 transition-all font-sans"
+                  className="mb-8 px-6 py-2.5 bg-neo-primary text-black rounded-xl text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
                 >
-                  {loading ? 'Updating...' : 'Confirm Photo Change'}
+                  {loading ? 'Updating...' : 'Save Photo'}
                 </button>
               )}
 
-              <div className="w-full space-y-10">
-                <div className="space-y-3">
-                  <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Name</label>
+              <div className="w-full space-y-8">
+                <div className="space-y-2">
+                  <label className="text-xs text-neo-text-dim font-medium ml-1">Name</label>
                   <div className="flex items-center justify-between border-b border-neo-border pb-2">
                     {isEditingName ? (
-                      <input type="text" value={name} onChange={e => setName(e.target.value)} autoFocus className="flex-1 bg-transparent border-none outline-none text-neo-text text-[16px] font-light" />
+                      <input type="text" value={name} onChange={e => setName(e.target.value)} autoFocus className="flex-1 bg-transparent border-none outline-none text-neo-text text-base" />
                     ) : (
-                      <span className="text-[16px] text-neo-text font-light">{user?.username}</span>
+                      <span className="text-base text-neo-text">{user?.username}</span>
                     )}
-                    <button type="button" onClick={() => isEditingName ? handleUpdateField('username', name) : setIsEditingName(true)} className="text-neo-purple ml-2">
-                      {isEditingName ? <Check size={20} /> : <Pencil size={18} className="opacity-50 hover:opacity-100" />}
+                    <button type="button" onClick={() => isEditingName ? handleUpdateField('username', name) : setIsEditingName(true)} className="text-neo-primary ml-2">
+                      {isEditingName ? <Check size={20} /> : <Pencil size={18} className="opacity-60 hover:opacity-100" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-3">
-                  <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">About / Bio</label>
+                <div className="space-y-2">
+                  <label className="text-xs text-neo-text-dim font-medium ml-1">About</label>
                   <div className="flex items-center justify-between border-b border-neo-border pb-2">
                     {isEditingBio ? (
                       <input
@@ -627,21 +629,21 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                         value={bio}
                         onChange={e => setBio(e.target.value)}
                         autoFocus
-                        className="flex-1 bg-transparent border-none outline-none text-neo-text text-[16px] font-light"
+                        className="flex-1 bg-transparent border-none outline-none text-neo-text text-base"
                       />
                     ) : (
-                      <span className="text-[16px] text-neo-text font-light">{user?.bio || 'Available'}</span>
+                      <span className="text-base text-neo-text">{user?.bio || 'Available'}</span>
                     )}
                     <button type="button" onClick={() => isEditingBio ? handleUpdateField('bio', bio) : setIsEditingBio(true)} className="text-neo-primary ml-2">
-                      {isEditingBio ? <Check size={20} /> : <Pencil size={18} className="opacity-50 hover:opacity-100" />}
+                      {isEditingBio ? <Check size={20} /> : <Pencil size={18} className="opacity-60 hover:opacity-100" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-3">
-                  <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Cosmify ID</label>
+                <div className="space-y-2">
+                  <label className="text-xs text-neo-text-dim font-medium ml-1">Cosmify ID</label>
                   <div className="flex items-center justify-between border-b border-neo-border pb-2">
-                    <span className="text-[16px] text-neo-text font-mono tracking-widest opacity-80">{user?.phone}</span>
+                    <span className="text-base text-neo-text font-mono tracking-wider opacity-85">{user?.phone}</span>
                     <button type="button" onClick={handleCopyId} className="p-1.5 rounded-lg hover:bg-neo-text/10 text-neo-text-dim hover:text-neo-primary transition-colors">
                       {copiedId ? <Check size={16} className="text-neo-primary" /> : <Copy size={16} />}
                     </button>
@@ -649,13 +651,13 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              <div className="mt-12 w-full">
+              <div className="mt-10 w-full">
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="w-full flex items-center justify-center gap-3 py-4 bg-neo-pink/5 hover:bg-neo-pink/10 text-neo-pink rounded-2xl transition-all border border-neo-pink/20 hover:border-neo-pink/40 font-bold uppercase tracking-widest text-[11px] italic"
+                  className="w-full flex items-center justify-center gap-2.5 py-3.5 bg-neo-pink/10 hover:bg-neo-pink/15 text-neo-pink rounded-xl transition-colors border border-neo-pink/25 font-medium text-sm"
                 >
-                  <LogOut size={18} /> Sign Out of Cosmify
+                  <LogOut size={17} /> Sign Out of Cosmify
                 </button>
               </div>
             </div>
@@ -748,8 +750,8 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       <p className="text-[9px] text-neo-pink font-black uppercase tracking-widest animate-pulse">{secondaryError}</p>
                     )}
 
-                    <p className="text-[9px] text-neo-text-dim leading-relaxed uppercase tracking-[0.15em] opacity-40">
-                      This allows you to be found via a second frequency while maintaining this primary account.
+                    <p className="text-xs text-neo-text-dim leading-relaxed">
+                      This lets others find you via a secondary 10-digit ID while keeping this account.
                     </p>
                   </div>
                 )}
@@ -922,6 +924,113 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
+              {/* Security & PIN Lock */}
+              <div className="p-6 border-b border-neo-border space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock size={17} className="text-neo-primary" />
+                    <h3 className="text-xs font-black uppercase text-neo-text-dim tracking-[0.2em]">PIN Lock & Security</h3>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                    user?.pinLockHash
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-neo-bg text-neo-text-dim border-neo-border'
+                  }`}>
+                    {user?.pinLockHash ? 'PIN Active' : 'No PIN Set'}
+                  </span>
+                </div>
+
+                {/* 4-Digit PIN Configure Row */}
+                <div className="flex items-center justify-between py-2 gap-3">
+                  <div>
+                    <span className="text-neo-text font-medium">4-Digit Security PIN</span>
+                    <p className="text-[11px] text-neo-text-dim mt-0.5">
+                      {user?.pinLockHash
+                        ? 'Used for App Lock and locked conversations'
+                        : 'Protect Cosmify or individual chats with a 4-digit PIN'}
+                    </p>
+                  </div>
+                  {!user?.pinLockHash ? (
+                    <button
+                      type="button"
+                      onClick={() => setPinModal({ open: true, mode: 'setup', onAfterVerify: null })}
+                      className="px-3 py-1.5 rounded-xl bg-neo-primary text-black text-[10px] font-black uppercase tracking-wider flex-shrink-0"
+                    >
+                      Set PIN
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setPinModal({ open: true, mode: 'change', onAfterVerify: null })}
+                        className="px-2.5 py-1.5 rounded-xl bg-neo-surface border border-neo-border hover:border-neo-primary/50 text-neo-text text-[10px] font-black uppercase tracking-wider"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPinModal({ open: true, mode: 'disable', onAfterVerify: null })}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[10px] font-black uppercase tracking-wider"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* App Lock Toggle */}
+                <div className="flex items-center justify-between py-2 border-t border-neo-border/50 gap-3">
+                  <div>
+                    <span className="text-neo-text font-medium">App Lock</span>
+                    <p className="text-[11px] text-neo-text-dim mt-0.5">
+                      {user?.appLockEnabled
+                        ? 'Require 4-digit PIN when opening Cosmify'
+                        : 'Anyone with this device can open Cosmify'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (user?.appLockEnabled) {
+                        setPinModal({
+                          open: true,
+                          mode: 'enter',
+                          onAfterVerify: () => updateSettings({ appLockEnabled: false })
+                        });
+                      } else if (!user?.pinLockHash) {
+                        setPinModal({
+                          open: true,
+                          mode: 'setup',
+                          onAfterVerify: 'enable_app_lock'
+                        });
+                      } else {
+                        updateSettings({ appLockEnabled: true });
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors flex-shrink-0 ${
+                      user?.appLockEnabled
+                        ? 'bg-neo-primary text-black'
+                        : 'bg-neo-bg border border-neo-border text-neo-text-dim hover:text-neo-text'
+                    }`}
+                  >
+                    {user?.appLockEnabled ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                {/* Locked Chats summary */}
+                <div className="flex items-center justify-between py-2 border-t border-neo-border/50 gap-3">
+                  <div>
+                    <span className="text-neo-text font-medium">Locked Chats</span>
+                    <p className="text-[11px] text-neo-text-dim mt-0.5">
+                      Long-press or tap Chat Options on any chat to Lock with PIN
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-neo-bg border border-neo-border text-[10px] font-black text-neo-text-dim flex-shrink-0">
+                    {Array.isArray(user?.lockedChats) ? user.lockedChats.length : 0} locked
+                  </span>
+                </div>
+              </div>
+
               <div className="p-6">
                 <div className="flex items-center gap-2 mb-6">
                   <UserX size={18} className="text-neo-pink" />
@@ -949,7 +1058,7 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                       </div>
                     ))
                   ) : (
-                    <p className="text-neo-text-dim text-center py-8 text-xs italic tracking-widest">No active blocks in your frequency spectrum.</p>
+                    <p className="text-neo-text-dim text-center py-8 text-xs">No blocked contacts yet.</p>
                   )}
                 </div>
               </div>
@@ -1553,84 +1662,70 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
               <div className="space-y-8">
 
                 {/* Identity Hub Section */}
-                <div className="p-6 md:p-8 rounded-[32px] bg-neo-surface/60 border border-neo-border shadow-xl relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 p-6 opacity-10 group-hover:opacity-20 transition-opacity">
-                    <Zap size={72} className="text-neo-primary" />
+                <div className="p-6 rounded-2xl bg-neo-surface border border-neo-border space-y-5">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-2.5 bg-neo-primary/10 rounded-xl border border-neo-primary/30">
+                      <CheckCircle2 size={22} className="text-neo-primary" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs text-neo-text-dim font-medium">Your Cosmify ID</h3>
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-xl font-semibold font-mono text-neo-text">{user?.phone}</span>
+                        {isBlueVerified && <VerificationBadge user={user} size={18} />}
+                      </div>
+                    </div>
                   </div>
-                  <div className="relative z-10">
-                    <div className="flex items-center gap-4 mb-6">
-                      <div className="p-3 bg-neo-primary/10 rounded-2xl border border-neo-primary/30">
-                        <CheckCircle2 size={24} className="text-neo-primary" />
-                      </div>
-                      <div>
-                        <h3 className="text-[10px] text-neo-text-dim font-black tracking-[0.3em] uppercase">Cosmify Identity</h3>
-                        <div className="flex items-center gap-3">
-                          <span className="text-2xl font-black text-neo-text italic tracking-tighter">{user?.phone}</span>
-                          {isBlueVerified && <VerificationBadge user={user} size={20} />}
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center justify-between gap-3 p-4 bg-neo-bg/80 rounded-2xl border border-neo-border shadow-lg overflow-hidden relative">
-                      <div className="flex flex-col relative z-10">
-                        <span className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] mb-1">Protocol Type</span>
-                        <span className={`text-[13px] font-black uppercase italic tracking-wider ${verificationMeta ? verificationMeta.iconClass.split(' ')[0] : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
-                          {verificationMeta ? verificationMeta.description.toUpperCase() : blueIdStatus === 'pending' ? 'VERIFICATION PENDING' : 'STANDARD FREQUENCY'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setView('blueId')}
-                        className={`px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors flex-shrink-0 ${
-                          isBlueVerified
-                            ? activeBadgeTone.pillCls
-                            : 'bg-blue-500/15 text-blue-400 border-blue-500/30 hover:bg-blue-500/25'
-                        }`}
-                      >
-                        {isBlueVerified ? `${activeBadgeLabel} Active` : blueIdStatus === 'pending' ? 'Pending' : 'Apply Badge'}
-                      </button>
+                  <div className="flex items-center justify-between gap-3 p-4 bg-neo-bg rounded-xl border border-neo-border">
+                    <div className="flex flex-col">
+                      <span className="text-xs text-neo-text-dim mb-0.5">Verification Status</span>
+                      <span className={`text-sm font-semibold ${verificationMeta ? verificationMeta.iconClass.split(' ')[0] : blueIdStatus === 'pending' ? 'text-amber-300' : 'text-neo-text'}`}>
+                        {verificationMeta ? verificationMeta.description : blueIdStatus === 'pending' ? 'Pending review' : 'Standard account'}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setView('blueId')}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors flex-shrink-0 ${
+                        isBlueVerified
+                          ? activeBadgeTone.pillCls
+                          : 'bg-blue-500/15 text-blue-400 border-blue-500/30 hover:bg-blue-500/25'
+                      }`}
+                    >
+                      {isBlueVerified ? `${activeBadgeLabel} Active` : blueIdStatus === 'pending' ? 'Pending' : 'Apply Badge'}
+                    </button>
                   </div>
                 </div>
 
                 {/* Stats & Tools Grid */}
-                <div className="grid grid-cols-1 gap-5">
-                  <div className="p-6 rounded-[28px] border border-neo-border bg-neo-surface/40 flex flex-col gap-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-neo-primary/10 flex items-center justify-center">
-                          <Activity size={20} className="text-neo-primary" />
-                        </div>
-                        <div>
-                          <h4 className="text-[10px] font-black tracking-widest uppercase text-neo-text-dim">Global Sync</h4>
-                          <p className="text-sm font-black text-neo-text italic tracking-tight">ACTIVE STATUS</p>
-                        </div>
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="p-5 rounded-2xl border border-neo-border bg-neo-surface flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-neo-primary/10 flex items-center justify-center">
+                        <Activity size={20} className="text-neo-primary" />
                       </div>
-                      <div className="px-2.5 py-1 bg-neo-primary/20 rounded-lg">
-                        <span className="text-[9px] font-black text-neo-primary tracking-widest">LIVE</span>
+                      <div>
+                        <h4 className="text-xs text-neo-text-dim">Connection</h4>
+                        <p className="text-sm font-semibold text-neo-text">Real-time sync active</p>
                       </div>
                     </div>
-                    <div className="h-1.5 w-full bg-black/30 rounded-full overflow-hidden">
-                      <motion.div
-                        animate={{ width: ['40%', '95%', '85%', '98%'] }}
-                        transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-                        className="h-full bg-gradient-to-r from-neo-primary/40 to-neo-primary"
-                      />
-                    </div>
+                    <span className="px-2.5 py-1 bg-emerald-500/15 text-emerald-300 rounded-lg text-xs font-medium">
+                      Online
+                    </span>
                   </div>
 
-                  <div className="p-6 rounded-[28px] border border-neo-border bg-neo-surface/40 flex items-center justify-between">
+                  <div className="p-5 rounded-2xl border border-neo-border bg-neo-surface flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-neo-purple/10 flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-xl bg-neo-purple/10 flex items-center justify-center">
                         <Palette size={20} className="text-neo-purple" />
                       </div>
                       <div>
-                        <h4 className="text-[10px] font-black tracking-widest uppercase text-neo-text-dim">Appearance</h4>
-                        <p className="text-sm font-black text-neo-text italic tracking-tight uppercase">{user?.defaultTheme || 'DEFAULT'} INTERFACE</p>
+                        <h4 className="text-xs text-neo-text-dim">Appearance</h4>
+                        <p className="text-sm font-semibold text-neo-text capitalize">{user?.defaultTheme || 'Default'} theme</p>
                       </div>
                     </div>
                     <button type="button" onClick={() => setView('chats')} className="p-2 hover:bg-neo-text/10 rounded-full transition-colors">
-                      <ChevronRight size={20} className="text-neo-text-dim" />
+                      <ChevronRight size={18} className="text-neo-text-dim" />
                     </button>
                   </div>
                 </div>
@@ -1639,9 +1734,9 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
                   <button
                     type="button"
                     onClick={() => setView('main')}
-                    className="w-full py-4 bg-neo-surface border border-neo-border text-neo-text text-[10px] font-black uppercase tracking-[0.3em] rounded-2xl hover:bg-neo-text/5 transition-all"
+                    className="w-full py-3 bg-neo-surface border border-neo-border text-neo-text text-xs font-semibold rounded-xl hover:bg-neo-text/5 transition-colors"
                   >
-                    Back To Settings
+                    Back to Settings
                   </button>
                 </div>
               </div>
@@ -1658,6 +1753,33 @@ const SettingsDrawer = ({ isOpen, onClose }) => {
         onSelectTheme={(id, mode = 'full') => {
           updateSettings(getThemeSettingsPatch(id, mode, allThemes));
           setIsThemeModalOpen(false);
+        }}
+      />
+
+      <PinLockModal
+        isOpen={pinModal.open}
+        mode={pinModal.mode}
+        title={pinModal.mode === 'enter' && pinModal.onAfterVerify ? 'Disable App Lock' : undefined}
+        subtitle={pinModal.mode === 'enter' && pinModal.onAfterVerify ? 'Verify your PIN to turn off App Lock' : undefined}
+        storedHash={user?.pinLockHash || ''}
+        userId={user?._id || ''}
+        onClose={() => setPinModal({ open: false, mode: 'setup', onAfterVerify: null })}
+        onVerified={async () => {
+          const cb = pinModal.onAfterVerify;
+          setPinModal({ open: false, mode: 'setup', onAfterVerify: null });
+          if (typeof cb === 'function') {
+            await cb();
+          }
+        }}
+        onSavePin={async (nextHash) => {
+          if (!nextHash) {
+            await updateSettings({ pinLockHash: '', appLockEnabled: false, lockedChats: [] });
+          } else if (pinModal.onAfterVerify === 'enable_app_lock') {
+            await updateSettings({ pinLockHash: nextHash, appLockEnabled: true });
+          } else {
+            await updateSettings({ pinLockHash: nextHash });
+          }
+          setPinModal({ open: false, mode: 'setup', onAfterVerify: null });
         }}
       />
     </motion.div>

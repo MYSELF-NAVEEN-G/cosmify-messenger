@@ -4,11 +4,12 @@ import ChatPage from './pages/ChatPage';
 import ProfileSetup from './pages/ProfileSetup';
 import SplashScreen from './components/SplashScreen';
 import CallModal from './components/CallModal';
+import PinLockModal from './components/PinLockModal';
 import { useChat } from './context/ChatContext';
 import { isFirebaseConfigured } from './firebase';
 
 const App = () => {
-  const { user, loading } = useChat();
+  const { user, loading, isAppUnlocked, unlockAppSession, logout } = useChat();
 
   if (!isFirebaseConfigured) {
     return (
@@ -30,6 +31,33 @@ const App = () => {
   }
 
   if (loading) return <SplashScreen />;
+
+  const requiresAppPin = Boolean(
+    user &&
+    !user.needsEmailVerification &&
+    user.profileComplete &&
+    user.appLockEnabled &&
+    user.pinLockHash &&
+    !isAppUnlocked
+  );
+
+  if (requiresAppPin) {
+    return (
+      <div className="h-[100dvh] w-full bg-neo-bg text-neo-text overflow-hidden relative flex items-center justify-center">
+        <PinLockModal
+          isOpen
+          mode="enter"
+          title="Cosmify Locked"
+          subtitle="Enter your 4-digit PIN to open Cosmify"
+          storedHash={user.pinLockHash}
+          userId={user._id}
+          closable={false}
+          onVerified={unlockAppSession}
+          onLogout={logout}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="h-[100dvh] w-full bg-neo-bg text-neo-text overflow-hidden relative selection:bg-neo-primary/30">

@@ -32,12 +32,14 @@ import {
   Mail,
   MailOpen,
   X,
-  Ban
+  Ban,
+  Lock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import StoryModal from './StoryModal';
 import VibePicker from './VibePicker';
 import VerificationBadge from './VerificationBadge';
+import PinLockModal from './PinLockModal';
 import {
   toggleUserBlock,
   toggleChatArrayPreference,
@@ -78,7 +80,20 @@ const formatChatTime = (ts) => {
 };
 
 const ChatList = ({ onOpenFindPeople }) => {
-  const { chats, setChats, setSelectedChat, selectedChat, user, updateSettings, bannedWorldUserIds = new Set(), openChatWith606 } = useChat();
+  const {
+    chats,
+    setChats,
+    setSelectedChat,
+    selectedChat,
+    user,
+    updateSettings,
+    bannedWorldUserIds = new Set(),
+    openChatWith606,
+    unlockedChatIds = new Set(),
+    unlockChatSession,
+    toggleChatLock,
+    lockAppNow
+  } = useChat();
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread' | 'groups' | 'archived'
   const [copiedId, setCopiedId] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -87,6 +102,7 @@ const ChatList = ({ onOpenFindPeople }) => {
   const [draftTick, setDraftTick] = useState(0);
   const [actionChat, setActionChat] = useState(null);
   const [deletingChat, setDeletingChat] = useState(false);
+  const [chatPinPrompt, setChatPinPrompt] = useState(null);
   const [notifPermission, setNotifPermission] = useState(() => getNotificationPermission());
   const [notifDismissed, setNotifDismissed] = useState(() => {
     try {
@@ -227,11 +243,16 @@ const ChatList = ({ onOpenFindPeople }) => {
     return () => unsubscribe();
   }, [user?._id, setChats]);
 
-  const handleSelectChatClick = async (chat) => {
+  const handleSelectChatClick = async (chat, skipPinCheck = false) => {
     const isAdmin = isSuperAdmin(user);
     const banState = user && !isAdmin ? getAccountBanState(user) : { banned: false };
     if (banState.banned && (chat.isGroup || !isPrimarySupport606(chat.otherParticipant))) {
       await openChatWith606?.();
+      return;
+    }
+    const isChatLocked = Boolean(user?.pinLockHash && lockedIds.has(chat._id));
+    if (!skipPinCheck && isChatLocked && !unlockedChatIds?.has(chat._id)) {
+      setChatPinPrompt({ type: 'open', chat });
       return;
     }
     setSelectedChat(chat);
@@ -256,6 +277,7 @@ const ChatList = ({ onOpenFindPeople }) => {
   const pinnedIds = useMemo(() => new Set(user?.pinnedChats || []), [user?.pinnedChats]);
   const mutedIds = useMemo(() => new Set(user?.mutedChats || []), [user?.mutedChats]);
   const archivedIds = useMemo(() => new Set(user?.archivedChats || []), [user?.archivedChats]);
+  const lockedIds = useMemo(() => new Set(user?.lockedChats || []), [user?.lockedChats]);
 
   const unreadTotal = useMemo(
     () => chats.filter(c => !archivedIds.has(c._id) && (c.unreadCounts?.[user?._id] || 0) > 0).length,
@@ -431,6 +453,18 @@ const ChatList = ({ onOpenFindPeople }) => {
                 {copiedId ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
                 <span>{copiedId ? 'Copied' : 'Copy'}</span>
               </motion.button>
+              {Boolean(user?.pinLockHash) && (user?.appLockEnabled || lockedIds.size > 0) && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.93 }}
+                  onClick={() => lockAppNow?.()}
+                  className="flex items-center justify-center p-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 transition-colors"
+                  title="Lock Cosmify / Re-lock Protected Chats"
+                >
+                  <Lock size={12} />
+                </motion.button>
+              )}
             </div>
           </div>
           );
@@ -482,9 +516,9 @@ const ChatList = ({ onOpenFindPeople }) => {
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={() => setFilterMode(tab.id)}
-                className={`relative px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors border ${
+                className={`relative px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors border ${
                   active
-                    ? 'text-white border-transparent'
+                    ? 'text-black border-transparent font-semibold'
                     : 'bg-transparent text-neo-text-dim border-neo-border hover:text-neo-text hover:border-neo-primary/40'
                 }`}
               >
@@ -492,7 +526,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                   <motion.span
                     layoutId="chatFilterPill"
                     transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    className="absolute inset-0 rounded-full bg-neo-primary shadow-md shadow-neo-primary/25"
+                    className="absolute inset-0 rounded-full bg-neo-primary"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -640,6 +674,7 @@ const ChatList = ({ onOpenFindPeople }) => {
               const unreadCount = chat.unreadCounts?.[user._id] || 0;
               const isPinned = pinnedIds.has(chat._id);
               const isMuted = mutedIds.has(chat._id);
+              const isChatLocked = Boolean(user?.pinLockHash && lockedIds.has(chat._id));
               const { isBlockedByMe, isHardBlockedByOther } = getChatBlockState(chat, user, other);
               let draftText = '';
               try {
@@ -768,7 +803,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                         )}
                       </div>
                       <div className="flex items-center gap-1 ml-2 flex-shrink-0">
-                        {chat.streak?.count >= 1 && !isHardBlockedByOther && (
+                        {chat.streak?.count >= 1 && !isHardBlockedByOther && !isChatLocked && (
                           <span
                             title={`${chat.streak.count}-day chat streak`}
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[9px] font-black text-amber-300"
@@ -776,6 +811,7 @@ const ChatList = ({ onOpenFindPeople }) => {
                             🔥{chat.streak.count}
                           </span>
                         )}
+                        {isChatLocked && <Lock size={11} className="text-amber-400" />}
                         {isPinned && <Pin size={11} className="text-neo-primary" />}
                         {isMuted && <BellOff size={11} className="text-neo-text-dim" />}
                         <span className={`text-[10px] font-bold tracking-tighter ${unreadCount > 0 ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
@@ -786,30 +822,39 @@ const ChatList = ({ onOpenFindPeople }) => {
 
                     <div className="flex items-center justify-between gap-1.5 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        {!activeTyper && !draftText && chat.lastMessage?.senderId === user._id && (
-                          <div className="flex-shrink-0">
-                            {chat.lastMessage?.status === 'sending' ? (
-                              <Clock size={10} className="text-neo-primary" />
-                            ) : chat.lastMessage?.status === 'seen' ? (
-                              <CheckCheck size={12} className="text-neo-cyan" />
-                            ) : (
-                              <Check size={12} className="text-neo-text-dim" />
-                            )}
-                          </div>
-                        )}
-                        {activeTyper ? (
-                          <p className="text-[12px] text-neo-primary font-semibold italic truncate">
-                            typing...
-                          </p>
-                        ) : draftText ? (
-                          <p className="text-[12px] truncate">
-                            <span className="text-neo-pink font-bold mr-1">Draft:</span>
-                            <span className="text-neo-text-dim">{draftText}</span>
+                        {isChatLocked ? (
+                          <p className="inline-flex items-center gap-1 text-[12px] font-semibold text-amber-300/90 truncate">
+                            <Lock size={11} className="flex-shrink-0" />
+                            <span>Locked Message</span>
                           </p>
                         ) : (
-                          <p className={`text-[13px] truncate font-light transition-all ${unreadCount > 0 ? 'text-neo-text font-normal' : 'text-neo-text-dim opacity-75 group-hover:opacity-100'}`}>
-                            {chat.lastMessage?.text || 'Signal established...'}
-                          </p>
+                          <>
+                            {!activeTyper && !draftText && chat.lastMessage?.senderId === user._id && (
+                              <div className="flex-shrink-0">
+                                {chat.lastMessage?.status === 'sending' ? (
+                                  <Clock size={10} className="text-neo-primary" />
+                                ) : chat.lastMessage?.status === 'seen' ? (
+                                  <CheckCheck size={12} className="text-neo-cyan" />
+                                ) : (
+                                  <Check size={12} className="text-neo-text-dim" />
+                                )}
+                              </div>
+                            )}
+                            {activeTyper ? (
+                              <p className="text-[12px] text-neo-primary font-semibold italic truncate">
+                                typing...
+                              </p>
+                            ) : draftText ? (
+                              <p className="text-[12px] truncate">
+                                <span className="text-neo-pink font-bold mr-1">Draft:</span>
+                                <span className="text-neo-text-dim">{draftText}</span>
+                              </p>
+                            ) : (
+                              <p className={`text-[13px] truncate transition-colors ${unreadCount > 0 ? 'text-neo-text font-medium' : 'text-neo-text-dim'}`}>
+                                {chat.lastMessage?.text || 'Start a conversation'}
+                              </p>
+                            )}
+                          </>
                         )}
                       </div>
 
@@ -998,6 +1043,24 @@ const ChatList = ({ onOpenFindPeople }) => {
                     </button>
                     <button
                       type="button"
+                      onClick={async () => {
+                        const isCurrentlyLocked = Boolean(user?.pinLockHash && lockedIds.has(target._id));
+                        setActionChat(null);
+                        if (!user?.pinLockHash) {
+                          setChatPinPrompt({ type: 'setup_and_lock', chatId: target._id });
+                        } else if (isCurrentlyLocked) {
+                          setChatPinPrompt({ type: 'unlock_setting', chatId: target._id });
+                        } else {
+                          await toggleChatLock?.(target._id);
+                        }
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
+                    >
+                      <Lock size={16} className="text-amber-400" />
+                      <span>{user?.pinLockHash && lockedIds.has(target._id) ? 'Remove Chat PIN Lock' : 'Lock Chat with PIN'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleToggleUnread}
                       className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-neo-bg/80 text-sm font-semibold text-neo-text transition-colors text-left"
                     >
@@ -1066,6 +1129,48 @@ const ChatList = ({ onOpenFindPeople }) => {
           );
         })()}
       </AnimatePresence>
+
+      <PinLockModal
+        isOpen={Boolean(chatPinPrompt)}
+        mode={chatPinPrompt?.type === 'setup_and_lock' ? 'setup' : 'enter'}
+        title={
+          chatPinPrompt?.type === 'setup_and_lock'
+            ? 'Lock Chat with PIN'
+            : chatPinPrompt?.type === 'unlock_setting'
+              ? 'Remove Chat Lock'
+              : (chatPinPrompt?.chat?.isGroup
+                  ? chatPinPrompt?.chat?.groupName
+                  : (chatPinPrompt?.chat?.otherParticipant?.username || 'Locked Chat'))
+        }
+        subtitle={
+          chatPinPrompt?.type === 'setup_and_lock'
+            ? 'Create a 4-digit PIN to lock this conversation'
+            : chatPinPrompt?.type === 'unlock_setting'
+              ? 'Enter your 4-digit PIN to remove chat lock'
+              : 'Enter your 4-digit PIN to open this chat'
+        }
+        storedHash={user?.pinLockHash || ''}
+        userId={user?._id || ''}
+        onClose={() => setChatPinPrompt(null)}
+        onVerified={async () => {
+          const current = chatPinPrompt;
+          setChatPinPrompt(null);
+          if (current?.type === 'open' && current.chat) {
+            unlockChatSession?.(current.chat._id);
+            await handleSelectChatClick(current.chat, true);
+          } else if (current?.type === 'unlock_setting' && current.chatId) {
+            await toggleChatLock?.(current.chatId);
+          }
+        }}
+        onSavePin={async (nextHash) => {
+          const current = chatPinPrompt;
+          setChatPinPrompt(null);
+          if (nextHash && current?.chatId) {
+            await updateSettings({ pinLockHash: nextHash });
+            await toggleChatLock?.(current.chatId);
+          }
+        }}
+      />
     </div>
   );
 };

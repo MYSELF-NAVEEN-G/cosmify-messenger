@@ -37,20 +37,20 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
             className="absolute top-0 right-0 bottom-0 w-full md:w-[400px] z-50 bg-neo-bg flex flex-col shadow-2xl border-l border-neo-border"
           >
             {/* Header */}
-            <div className="h-[72px] md:h-[84px] bg-neo-surface flex items-center px-6 border-b border-neo-border flex-shrink-0">
-              <div className="flex items-center gap-5 text-neo-text">
-                <button type="button" onClick={onClose} className="hover:bg-neo-text/10 p-2 rounded-full transition-colors text-neo-purple">
-                  <ArrowLeft size={24} />
+            <div className="h-[72px] bg-neo-surface flex items-center px-6 border-b border-neo-border flex-shrink-0">
+              <div className="flex items-center gap-4 text-neo-text">
+                <button type="button" onClick={onClose} className="hover:bg-neo-text/10 p-2 rounded-full transition-colors text-neo-text">
+                  <ArrowLeft size={22} />
                 </button>
-                <h2 className="text-[18px] font-black uppercase italic tracking-tighter text-neo-text">Contact Info</h2>
+                <h2 className="text-lg font-semibold text-neo-text">Contact Info</h2>
               </div>
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center custom-scrollbar">
+            <div className="flex-1 overflow-y-auto p-6 md:p-8 flex flex-col items-center custom-scrollbar">
               {/* Avatar Section */}
               <div className="relative mb-6 flex flex-col items-center">
-                <div className="w-40 h-40 rounded-full overflow-hidden border-4 border-neo-purple shadow-[0_0_30px_rgba(157,80,187,0.3)] mb-4">
+                <div className="w-36 h-36 rounded-full overflow-hidden border-2 border-neo-border mb-4">
                   <img
                     src={
                       hideContactDetails
@@ -82,32 +82,32 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
               </div>
 
               {/* Name Section */}
-              <div className="w-full space-y-2 mb-7">
-                <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Name</label>
-                <div className="flex items-center border-b border-neo-border pb-3">
-                  <User size={18} className="text-neo-text-dim/50 mr-4" />
-                  <span className="text-[18px] text-neo-text font-light tracking-tight">{contact.username}</span>
+              <div className="w-full space-y-1.5 mb-6">
+                <label className="text-xs text-neo-text-dim font-medium ml-1">Name</label>
+                <div className="flex items-center border-b border-neo-border pb-2.5">
+                  <User size={18} className="text-neo-text-dim mr-3" />
+                  <span className="text-base text-neo-text font-medium">{contact.username}</span>
                 </div>
               </div>
 
               {/* Bio Section */}
-              <div className="w-full space-y-2 mb-7">
-                <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Bio</label>
-                <div className="flex items-start border-b border-neo-border pb-3">
-                  <Info size={18} className="text-neo-text-dim/50 mr-4 mt-1 flex-shrink-0" />
-                  <p className="text-[15px] text-neo-text font-light leading-relaxed">
-                    {hideContactDetails ? 'Hidden' : (contact.bio || "Neural link active. No status broadcasted.")}
+              <div className="w-full space-y-1.5 mb-6">
+                <label className="text-xs text-neo-text-dim font-medium ml-1">About</label>
+                <div className="flex items-start border-b border-neo-border pb-2.5">
+                  <Info size={18} className="text-neo-text-dim mr-3 mt-0.5 flex-shrink-0" />
+                  <p className="text-sm text-neo-text leading-relaxed">
+                    {hideContactDetails ? 'Hidden' : (contact.bio || 'Available')}
                   </p>
                 </div>
               </div>
 
               {/* ID Section */}
-              <div className="w-full space-y-2 mb-8">
-                <label className="text-[10px] text-neo-text-dim font-black uppercase tracking-[0.2em] ml-1">Cosmify ID</label>
-                <div className="flex items-center justify-between border-b border-neo-border pb-3">
+              <div className="w-full space-y-1.5 mb-7">
+                <label className="text-xs text-neo-text-dim font-medium ml-1">Cosmify ID</label>
+                <div className="flex items-center justify-between border-b border-neo-border pb-2.5">
                   <div className="flex items-center">
-                    <Phone size={18} className="text-neo-text-dim/50 mr-4" />
-                    <span className="text-[18px] text-neo-text font-mono tracking-[0.25em]">
+                    <Phone size={18} className="text-neo-text-dim mr-3" />
+                    <span className="text-base text-neo-text font-mono tracking-wider">
                       {hideContactDetails ? '••••••••••' : contact.phone}
                     </span>
                   </div>
@@ -174,9 +174,9 @@ const ContactDrawer = ({ isOpen, onClose, contact, isBlocked, hideContactDetails
               </div>
 
               {/* Security Banner */}
-              <div className="mt-auto w-full p-5 bg-neo-purple/5 rounded-3xl border border-neo-purple/15 text-center">
-                <p className="text-[9px] text-neo-text font-bold uppercase tracking-[0.2em] leading-relaxed">
-                  Biometric verification complete.<br />Transmission encrypted.
+              <div className="mt-auto w-full p-4 bg-neo-surface rounded-2xl border border-neo-border text-center">
+                <p className="text-xs text-neo-text-dim leading-relaxed">
+                  Messages and calls are protected with Firebase transport encryption.
                 </p>
               </div>
             </div>

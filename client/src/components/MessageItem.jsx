@@ -83,11 +83,11 @@ const GAME_CARD_THEMES = {
     titleCls: 'text-rose-300'
   },
   memory: {
-    label: 'Cosmic Memory Flip',
+    label: 'Memory Flip',
     icon: '🃏',
     bg: '#2c103d',
     border: '#e879f9',
-    glow: '0 10px 24px -8px rgba(217, 70, 239, 0.25)',
+    glow: 'none',
     pill: 'bg-fuchsia-500 text-white',
     titleCls: 'text-fuchsia-300'
   },
@@ -728,9 +728,9 @@ const MessageItem = ({
 
             {/* Sender Name */}
             {(!isOwn && (isGroup || message.senderName)) && (
-              <div className="flex items-center gap-2 mb-1.5">
+              <div className="flex items-center gap-2 mb-1">
                 <span
-                  className="text-[10px] font-black uppercase tracking-[0.18em] transition-colors"
+                  className="text-xs font-semibold transition-colors"
                   style={{ color: senderNameColor }}
                 >
                   {message.senderName || 'Cosmify User'}
@@ -803,7 +803,7 @@ const MessageItem = ({
                               isWinCell
                                 ? 'bg-emerald-500/35 border-emerald-400 shadow-lg shadow-emerald-500/25'
                                 : 'bg-white/[0.06] border-white/15 hover:border-sky-400/60 hover:bg-sky-500/10'
-                            } ${cell === 'X' ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.6)]' : 'text-pink-400 drop-shadow-[0_0_8px_rgba(244,114,182,0.6)]'}`}
+                            } ${cell === 'X' ? 'text-cyan-300' : 'text-pink-400'}`}
                           >
                             {cell && (
                               <motion.span initial={{ scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 450, damping: 18 }}>
@@ -907,8 +907,8 @@ const MessageItem = ({
                   return (
                     <div className="space-y-2.5">
                       <div className="p-3.5 rounded-2xl bg-black/30 border border-amber-400/35 text-center shadow-inner">
-                        <p className="text-[9px] font-black uppercase tracking-[0.22em] text-amber-300 mb-2">
-                          Guess From Emojis
+                        <p className="text-[11px] font-semibold text-amber-300 mb-2">
+                          Guess from emojis
                         </p>
                         <div className="flex items-center justify-center gap-3">
                           {clueTokens.length > 0 ? clueTokens.map((tok, idx) => (
@@ -969,15 +969,15 @@ const MessageItem = ({
                   return (
                     <div className="space-y-2.5">
                       <div className="p-3.5 rounded-2xl bg-black/30 border border-cyan-400/35 text-center shadow-inner">
-                        <p className="text-[9px] font-black uppercase tracking-[0.22em] text-cyan-300 mb-1.5">
-                          First Right Answer Scores!
+                        <p className="text-[11px] font-semibold text-cyan-300 mb-1.5">
+                          First right answer scores
                         </p>
                         <motion.p
                           key={message.game.question}
                           initial={{ scale: 0.88, opacity: 0.6 }}
                           animate={{ scale: 1, opacity: 1 }}
                           transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                          className="text-2xl font-mono font-black text-white drop-shadow-[0_0_12px_rgba(34,211,238,0.65)]"
+                          className="text-2xl font-mono font-bold text-white"
                         >
                           {message.game.question}
                         </motion.p>
@@ -1214,7 +1214,7 @@ const MessageItem = ({
                           <span>Lives: {'❤️'.repeat(Math.max(0, maxWrong - wrongCount))}{'🖤'.repeat(Math.min(maxWrong, wrongCount))}</span>
                           <span>{word.length} letters</span>
                         </div>
-                        <p className="text-lg font-mono font-black tracking-[0.25em] text-lime-300 drop-shadow-[0_0_8px_rgba(163,230,53,0.4)]">
+                        <p className="text-lg font-mono font-bold tracking-[0.2em] text-lime-300">
                           {word
                             .split('')
                             .map((ch) => (guessed.has(ch) || lost ? ch : '_'))

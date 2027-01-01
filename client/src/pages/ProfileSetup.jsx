@@ -142,51 +142,48 @@ const ProfileSetup = () => {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-neo-bg relative overflow-y-auto px-6 py-8">
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
+        initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: "spring", damping: 12 }}
-        className="w-full max-w-[500px] neo-glass rounded-3xl p-8 md:p-12 relative z-10 border-neo-border/20 shadow-2xl"
+        transition={{ duration: 0.35 }}
+        className="w-full max-w-[480px] neo-glass rounded-2xl p-8 md:p-10 relative z-10 border-neo-border shadow-xl"
       >
-        <div className="flex flex-col items-center mb-10">
-          <div className="w-24 h-24 rounded-full flex items-center justify-center mb-6 relative group">
-            <div className="absolute inset-0 bg-neo-primary/10 blur-xl group-hover:bg-neo-primary/20 transition-colors" />
-            <div className="relative z-10 w-full h-full rounded-full border-2 border-neo-border flex items-center justify-center bg-neo-surface">
-              <User size={48} className="text-neo-text-dim" />
-            </div>
+        <div className="flex flex-col items-center mb-8">
+          <div className="w-20 h-20 rounded-2xl mb-5 border border-neo-border flex items-center justify-center bg-neo-surface">
+            <User size={36} className="text-neo-text-dim" />
           </div>
-          <h2 className="text-3xl font-black text-neo-text text-center leading-tight tracking-tighter uppercase italic">
+          <h2 className="text-2xl font-semibold text-neo-text text-center tracking-tight">
             Profile Setup
           </h2>
-          <p className="text-neo-text-dim text-xs mt-4 text-center opacity-60 tracking-[0.1em] font-light max-w-[280px]">
-            Create your profile and enter your phone number to get started.
+          <p className="text-neo-text-dim text-sm mt-2 text-center max-w-xs">
+            Enter your display name and pick a 10-digit Cosmify ID.
           </p>
         </div>
 
         {error && (
-          <div className="bg-neo-pink text-white px-4 py-3 rounded-xl mb-8 text-[11px] font-black uppercase tracking-widest text-center border border-white/10">
+          <div className="bg-rose-500/15 border border-rose-500/35 text-rose-200 px-4 py-3 rounded-xl mb-6 text-xs font-medium text-center">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-10">
-          <div className="space-y-3 relative group">
-            <label className="text-[10px] text-neo-text-dim uppercase font-black tracking-[0.3em] ml-1 opacity-100 transition-opacity">Name</label>
-            <div className="flex items-center gap-4 border-b border-neo-border focus-within:border-neo-primary transition-all pb-3 px-2">
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="space-y-2">
+            <label className="text-xs text-neo-text-dim font-medium ml-1">Display name</label>
+            <div className="flex items-center gap-3 border-b border-neo-border focus-within:border-neo-primary transition-colors pb-2.5 px-1">
               <User size={18} className="text-neo-text-dim" />
               <input
                 ref={nameInputRef}
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full bg-transparent border-none outline-none text-neo-text placeholder:text-neo-text-dim/30 text-[18px] font-light"
+                className="w-full bg-transparent border-none outline-none text-neo-text placeholder:text-neo-text-dim/40 text-base font-normal"
                 placeholder="Ex: John Doe"
               />
             </div>
           </div>
 
-          <div className="space-y-3 relative group">
-            <label className="text-[10px] text-neo-text-dim uppercase font-black tracking-[0.3em] ml-1 opacity-100 transition-opacity">Phone Number</label>
-            <div className="flex items-center gap-4 border-b border-neo-border focus-within:border-neo-primary transition-all pb-3 px-2">
+          <div className="space-y-2">
+            <label className="text-xs text-neo-text-dim font-medium ml-1">10-digit Cosmify ID</label>
+            <div className="flex items-center gap-3 border-b border-neo-border focus-within:border-neo-primary transition-colors pb-2.5 px-1">
               <Phone size={18} className="text-neo-text-dim" />
               <input
                 type="text"
@@ -205,13 +202,13 @@ const ProfileSetup = () => {
                   }
                 }}
                 readOnly={mode !== 'custom'}
-                className={`flex-1 bg-transparent border-none outline-none text-neo-text placeholder:text-neo-text-dim/30 placeholder:tracking-normal text-[20px] md:text-[22px] font-medium tracking-[0.2em] ${mode !== 'custom' ? 'opacity-70 cursor-not-allowed' : ''}`}
-                placeholder="Type or Generate ID"
+                className={`flex-1 bg-transparent border-none outline-none text-neo-text placeholder:text-neo-text-dim/40 placeholder:tracking-normal text-lg font-medium font-mono tracking-wider ${mode !== 'custom' ? 'opacity-70 cursor-not-allowed' : ''}`}
+                placeholder="Type or generate ID"
                 required
               />
 
               {phone.length === 10 && (
-                <div className="px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest bg-neo-primary/10 text-neo-primary whitespace-nowrap">
+                <div className="px-2.5 py-1 rounded-lg text-xs font-medium bg-neo-primary/10 text-neo-primary whitespace-nowrap">
                   {mode === 'free' ? 'Random ID' : 'Custom ID'}
                 </div>
               )}
@@ -227,34 +224,34 @@ const ProfileSetup = () => {
               )}
 
               {!isChecking && isAvailable === false && (
-                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="flex items-center gap-2">
-                  <span className="text-[10px] font-black text-neo-pink uppercase tracking-widest whitespace-nowrap">Taken</span>
-                  <X size={20} className="text-neo-pink" />
+                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="flex items-center gap-1.5">
+                  <span className="text-xs font-medium text-neo-pink whitespace-nowrap">Taken</span>
+                  <X size={18} className="text-neo-pink" />
                 </motion.div>
               )}
             </div>
 
-            <div className="flex flex-col gap-4 mt-6">
+            <div className="flex flex-col gap-3 mt-5">
               {(!hasAutoGenerated || phone.length === 0) && !isGenerating && (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-3 mb-1">
-                    <div className="h-px bg-neo-border flex-1 opacity-20" />
-                    <span className="text-[9px] text-neo-text-dim font-black uppercase tracking-[0.25em] whitespace-nowrap">Express Identity</span>
-                    <div className="h-px bg-neo-border flex-1 opacity-20" />
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="h-px bg-neo-border flex-1 opacity-40" />
+                    <span className="text-xs text-neo-text-dim whitespace-nowrap">Quick option</span>
+                    <div className="h-px bg-neo-border flex-1 opacity-40" />
                   </div>
                   <button
                     type="button"
                     onClick={handleFreeGenerate}
-                    className="w-full px-6 py-3.5 neo-glass border-neo-border/50 hover:border-neo-primary text-neo-text-dim hover:text-neo-primary transition-all rounded-2xl flex items-center justify-between group/free"
+                    className="w-full px-4 py-3 bg-neo-bg border border-neo-border hover:border-neo-primary text-neo-text hover:text-neo-primary transition-colors rounded-xl flex items-center justify-between group/free"
                   >
-                    <div className="flex items-center gap-3">
-                      <Wand2 size={16} className="group-hover/free:rotate-12 transition-transform" />
-                      <span className="text-[11px] font-black uppercase tracking-widest">Auto-Generate (Random)</span>
+                    <div className="flex items-center gap-2.5">
+                      <Wand2 size={16} />
+                      <span className="text-sm font-medium">Generate random ID</span>
                     </div>
-                    <span className="text-[9px] font-black uppercase tracking-widest opacity-40">Free</span>
+                    <span className="text-xs text-neo-text-dim">Free</span>
                   </button>
-                  <p className="text-[9px] text-neo-text-dim text-center uppercase tracking-widest opacity-50 px-4">
-                    Type any custom 10-digit ID above or auto-generate one for free.
+                  <p className="text-xs text-neo-text-dim text-center px-2">
+                    Enter your own 10-digit ID above or generate a unique one automatically.
                   </p>
                 </div>
               )}
@@ -269,18 +266,15 @@ const ProfileSetup = () => {
                     setIsAvailable(null);
                     setError('');
                   }}
-                  className="text-[10px] font-black text-neo-primary uppercase tracking-widest hover:opacity-70 transition-opacity flex items-center gap-2"
+                  className="text-xs font-medium text-neo-primary hover:opacity-80 transition-opacity flex items-center gap-1.5"
                 >
-                  <X size={14} /> Clear and try another way
+                  <X size={14} /> Clear and enter another ID
                 </button>
               )}
 
               {isGenerating && (
                 <div className="flex justify-center items-center py-2 gap-2">
-                  <div className="flex gap-1">
-                    {[0, 1, 2].map(i => <motion.div key={i} animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, delay: i * 0.2 }} className="w-1.5 h-1.5 rounded-full bg-neo-primary" />)}
-                  </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-neo-primary animate-pulse">Assigning Unique ID...</span>
+                  <span className="text-xs font-medium text-neo-primary">Finding available ID...</span>
                 </div>
               )}
             </div>
@@ -289,17 +283,12 @@ const ProfileSetup = () => {
           <button
             type="submit"
             disabled={loading || phone.length !== 10 || isChecking || isAvailable === false}
-            className="w-full py-4 mt-4 bg-neo-primary text-black font-black uppercase tracking-[0.3em] text-[12px] italic rounded-full shadow-lg hover:shadow-neo-primary/20 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:grayscale"
+            className="w-full py-3.5 mt-2 bg-neo-primary text-black font-semibold text-sm rounded-xl hover:opacity-90 transition-opacity disabled:opacity-35 disabled:cursor-not-allowed"
           >
-            {loading ? 'Processing...' : 'Get Started'}
+            {loading ? 'Saving profile...' : 'Continue'}
           </button>
         </form>
       </motion.div>
-
-      <div className="mt-10 opacity-30 flex items-center gap-3">
-        <div className="w-1.5 h-1.5 rounded-full bg-neo-primary animate-ping" />
-        <span className="text-[10px] font-black text-neo-text-dim tracking-[0.4em] uppercase">Secure connection ACTIVE</span>
-      </div>
     </div>
   );
 };

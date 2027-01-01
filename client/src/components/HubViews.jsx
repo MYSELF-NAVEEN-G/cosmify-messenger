@@ -767,15 +767,12 @@ export const OrbitHub = ({ onSwitchToChat }) => {
         className="p-4 rounded-3xl bg-emerald-500/15 border border-emerald-400/45 space-y-3 shadow-md shadow-emerald-500/10"
       >
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="relative flex items-center justify-center">
-              <span className="absolute inline-flex h-5 w-5 rounded-full bg-emerald-400/45 animate-ping" />
-              <Radio size={15} className="relative text-emerald-400" />
-            </span>
-            <span className="text-[11px] font-black uppercase tracking-widest text-neo-text">
-              Your Live Vibe
-            </span>
-          </div>
+        <div className="flex items-center gap-2">
+          <Radio size={15} className="text-emerald-400" />
+          <span className="text-xs font-semibold text-neo-text">
+            Your Live Vibe
+          </span>
+        </div>
           {user?.mood && (
             <motion.span
               key={user.mood}
@@ -799,17 +796,16 @@ export const OrbitHub = ({ onSwitchToChat }) => {
       {/* Stories Bento Grid */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-black uppercase tracking-widest text-neo-text-dim">
-            24h Cosmic Stories ({activeStories.length})
+          <span className="text-xs font-semibold text-neo-text-dim">
+            24h Stories ({activeStories.length})
           </span>
           <motion.button
             type="button"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.92 }}
+            whileTap={{ scale: 0.94 }}
             onClick={() => setStoryModal({ open: true, mode: 'create', index: 0 })}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-500 text-white text-[10px] font-black uppercase tracking-wider shadow-md shadow-pink-500/25"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-neo-primary text-black text-xs font-semibold"
           >
-            <Plus size={12} /> Post Story
+            <Plus size={13} /> Post Story
           </motion.button>
         </div>
 

@@ -38,6 +38,8 @@ export const ChatProvider = ({ children }) => {
   const [mod606User, setMod606User] = useState(null);
   const [notification, setNotification] = useState([]);
   const [authError, setAuthError] = useState('');
+  const [isAppUnlocked, setIsAppUnlocked] = useState(false);
+  const [unlockedChatIds, setUnlockedChatIds] = useState(() => new Set());
 
   const selectedChatIdRef = useRef(null);
   const chatsRef = useRef([]);
@@ -51,6 +53,7 @@ export const ChatProvider = ({ children }) => {
   const mutedChatsRef = useRef([]);
   const archivedChatsRef = useRef([]);
   const blockedUsersRef = useRef([]);
+  const lockedChatsRef = useRef([]);
   const welcomedUidRef = useRef('');
   const notifiedBanKeyRef = useRef('');
 
@@ -69,7 +72,8 @@ export const ChatProvider = ({ children }) => {
     mutedChatsRef.current = Array.isArray(user?.mutedChats) ? user.mutedChats : [];
     archivedChatsRef.current = Array.isArray(user?.archivedChats) ? user.archivedChats : [];
     blockedUsersRef.current = Array.isArray(user?.blockedUsers) ? user.blockedUsers : [];
-  }, [user?.notificationSound, user?.notificationSoundStyle, user?.desktopNotifications, user?.mutedChats, user?.archivedChats, user?.blockedUsers]);
+    lockedChatsRef.current = Array.isArray(user?.lockedChats) ? user.lockedChats : [];
+  }, [user?.notificationSound, user?.notificationSoundStyle, user?.desktopNotifications, user?.mutedChats, user?.archivedChats, user?.blockedUsers, user?.lockedChats]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -210,6 +214,8 @@ export const ChatProvider = ({ children }) => {
     const avatar = chat.isGroup
       ? chat.groupAvatar
       : chat.otherParticipant?.avatar;
+    const isLockedChat = lockedChatsRef.current.includes(chat._id);
+    const visibleBody = isLockedChat ? '🔒 Locked message' : bodyText;
 
     if (isBackgroundChat) {
       const notifId = `${chat._id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -219,7 +225,7 @@ export const ChatProvider = ({ children }) => {
           id: notifId,
           chatId: chat._id,
           title: senderTitle,
-          text: bodyText,
+          text: visibleBody,
           avatar,
           chat
         }
@@ -237,7 +243,7 @@ export const ChatProvider = ({ children }) => {
     if (desktopNotificationsRef.current) {
       showSystemNotification({
         title: senderTitle,
-        body: bodyText,
+        body: visibleBody,
         icon: avatar || '/icon-192.png',
         chatId: chat._id,
         tag: uniqueTag
@@ -419,6 +425,7 @@ export const ChatProvider = ({ children }) => {
       (snap) => {
         const list = [];
         const allUserDocs = [];
+        const likeCountsMap = new Map();
         const unblockedMap = {};
         const mergedOverrides = {};
         let found606 = null;
@@ -426,6 +433,14 @@ export const ChatProvider = ({ children }) => {
         snap.forEach((docSnap) => {
           const data = docSnap.data();
           allUserDocs.push({ id: docSnap.id, data });
+
+          if (Array.isArray(data?.likedCommunityThemes)) {
+            data.likedCommunityThemes.forEach((tid) => {
+              if (typeof tid === 'string' && tid) {
+                likeCountsMap.set(tid, (likeCountsMap.get(tid) || 0) + 1);
+              }
+            });
+          }
 
           if (isModerator606(data)) {
             if (!found606 || String(data.phone || '').trim() === ADMIN_MOD_ID) {
@@ -515,11 +530,16 @@ export const ChatProvider = ({ children }) => {
           }
         });
 
-        list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+        const enrichedThemes = list
+          .map((theme) => ({
+            ...theme,
+            likeCount: likeCountsMap.get(theme.id) || 0
+          }))
+          .sort((a, b) => (b.likeCount - a.likeCount) || ((b.updatedAtMs || 0) - (a.updatedAtMs || 0)));
         bannedList.sort((a, b) => (b.bannedAtMs || 0) - (a.bannedAtMs || 0));
         effectiveUsers.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
 
-        setCommunityThemes(list);
+        setCommunityThemes(enrichedThemes);
         setAllUsers(effectiveUsers);
         setAdminOverridesMap(mergedOverrides);
         setBannedWorldUserIds(bannedSet);
@@ -706,6 +726,9 @@ export const ChatProvider = ({ children }) => {
 
   const updateSettings = useCallback(async (settings) => {
     if (!user?._id || !db) return;
+    if (settings && (settings.pinLockHash || settings.appLockEnabled === true)) {
+      setIsAppUnlocked(true);
+    }
     setUser(prev => ({ ...prev, ...settings }));
     try {
       await setDoc(doc(db, 'users', user._id), settings, { merge: true });
@@ -713,6 +736,47 @@ export const ChatProvider = ({ children }) => {
       console.error("Update settings failure:", err);
     }
   }, [user?._id]);
+
+  const unlockAppSession = useCallback(() => {
+    setIsAppUnlocked(true);
+  }, []);
+
+  const lockAppNow = useCallback(() => {
+    setIsAppUnlocked(false);
+    setUnlockedChatIds(new Set());
+    setSelectedChat(null);
+  }, []);
+
+  const unlockChatSession = useCallback((chatId) => {
+    if (!chatId) return;
+    setUnlockedChatIds((prev) => {
+      const next = new Set(prev);
+      next.add(chatId);
+      return next;
+    });
+  }, []);
+
+  const toggleChatLock = useCallback(async (chatId) => {
+    if (!user?._id || !db || !chatId) return false;
+    const prevLocked = Array.isArray(user?.lockedChats) ? user.lockedChats : [];
+    const isCurrentlyLocked = prevLocked.includes(chatId);
+    const nextLocked = isCurrentlyLocked
+      ? prevLocked.filter((id) => id !== chatId)
+      : [...prevLocked, chatId];
+    await updateSettings({ lockedChats: nextLocked });
+    if (!isCurrentlyLocked) {
+      setUnlockedChatIds((prev) => {
+        if (!prev.has(chatId)) return prev;
+        const next = new Set(prev);
+        next.delete(chatId);
+        return next;
+      });
+      if (selectedChatIdRef.current === chatId) {
+        setSelectedChat(null);
+      }
+    }
+    return !isCurrentlyLocked;
+  }, [user?._id, user?.lockedChats, updateSettings]);
 
   const publishCommunityTheme = useCallback(async (draft, { applyImmediately = true } = {}) => {
     if (!user?._id || !db) {
@@ -789,6 +853,19 @@ export const ChatProvider = ({ children }) => {
       // Optional mirror collection cleanup
     }
   }, [user?._id, user?.defaultTheme]);
+
+  const toggleLikeCommunityTheme = useCallback(async (themeId) => {
+    if (!user?._id || !db || !themeId) return;
+    const prevLiked = Array.isArray(user?.likedCommunityThemes) ? user.likedCommunityThemes : [];
+    const exists = prevLiked.includes(themeId);
+    const nextLiked = exists ? prevLiked.filter((id) => id !== themeId) : [...prevLiked, themeId];
+    setUser((prev) => (prev ? { ...prev, likedCommunityThemes: nextLiked } : prev));
+    try {
+      await setDoc(doc(db, 'users', user._id), { likedCommunityThemes: nextLiked }, { merge: true });
+    } catch (err) {
+      console.error('Failed to update theme like:', err);
+    }
+  }, [user?._id, user?.likedCommunityThemes]);
 
   const acceptWorldChatRules = useCallback(async () => {
     if (!user?._id || !db) return;
@@ -1233,6 +1310,8 @@ export const ChatProvider = ({ children }) => {
       }
       setSelectedChat(null);
       setChats([]);
+      setIsAppUnlocked(false);
+      setUnlockedChatIds(new Set());
       prevLastMsgMapRef.current = null;
       notifiedMsgIdsRef.current.clear();
       msgStreamReadyRef.current = false;
@@ -1265,6 +1344,7 @@ export const ChatProvider = ({ children }) => {
         myCommunityTheme,
         publishCommunityTheme,
         deleteCommunityTheme,
+        toggleLikeCommunityTheme,
         bannedWorldUserIds,
         bannedWorldUsers,
         mod606User,
@@ -1275,6 +1355,12 @@ export const ChatProvider = ({ children }) => {
         unblockWorldChatUser,
         adminApplyUserAction,
         openChatWith606,
+        isAppUnlocked,
+        unlockAppSession,
+        lockAppNow,
+        unlockedChatIds,
+        unlockChatSession,
+        toggleChatLock,
         logout
       }}
     >

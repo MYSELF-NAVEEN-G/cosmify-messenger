@@ -82,6 +82,7 @@ import SharedMediaModal from './SharedMediaModal';
 import DoodleModal from './DoodleModal';
 import GameModal from './GameModal';
 import EffectOverlay from './EffectOverlay';
+import PinLockModal from './PinLockModal';
 import { themes, getThemeSettingsPatch } from '../utils/themes';
 import { createGamePayload, applyGameMove } from '../utils/games';
 import { ADMIN_MOD_ID, getAccountBanState, isModerator606, isPrimarySupport606, isSuperAdmin } from '../utils/worldModeration';
@@ -89,30 +90,29 @@ import { SUPPORT_606_QUICK_PROMPTS, generate606AIReply } from '../utils/support6
 import VerificationBadge from './VerificationBadge';
 
 const SLASH_COMMANDS = [
-  { cmd: '/quiz', desc: 'Play Anime & Hero Emoji Quiz 🧩' },
-  { cmd: '/math', desc: 'Speed Math Blitz Duel ⚡' },
-  { cmd: '/wyr', desc: 'Start Would You Rather debate 🤔' },
-  { cmd: '/guess', desc: 'Crack secret 1–50 Number Hunt 🔢' },
+  { cmd: '/quiz', desc: 'Play Anime & Hero Emoji Quiz' },
+  { cmd: '/math', desc: 'Speed Math Blitz Duel' },
+  { cmd: '/wyr', desc: 'Start Would You Rather debate' },
+  { cmd: '/guess', desc: 'Crack secret 1-50 Number Hunt' },
   { cmd: '/ttt', desc: 'Start a live Tic-Tac-Toe duel' },
   { cmd: '/rps', desc: 'Challenge to Rock Paper Scissors' },
-  { cmd: '/memory', desc: 'Play Cosmic Memory Pair Flip' },
-  { cmd: '/word', desc: 'Start Word Guess / Hangman duel' },
-  { cmd: '/tod', desc: 'Play Truth or Dare party prompts' },
-  { cmd: '/doodle', desc: 'Open Neon Sketch & Doodle Pad' },
+  { cmd: '/memory', desc: 'Play Memory Pair Flip' },
+  { cmd: '/word', desc: 'Start Word Guess duel' },
+  { cmd: '/tod', desc: 'Play Truth or Dare prompts' },
+  { cmd: '/doodle', desc: 'Open Sketch & Doodle Pad' },
   { cmd: '/poll', desc: 'Create an interactive in-chat poll' },
-  { cmd: '/capsule', desc: 'Send a locked Time-Capsule message ⏳' },
-  { cmd: '/watch', desc: 'Start a synced YouTube Watch Party 📺' },
-  { cmd: '/whisper', desc: 'Toggle Hold-to-Peek Whisper privacy mode 🤫' },
-  { cmd: '/ghost', desc: 'Toggle 10s self-destruct secret mode' },
-  { cmd: '/confetti', desc: 'Burst screen with Confetti 🎉' },
-  { cmd: '/hearts', desc: 'Burst screen with Hearts ❤️' },
-  { cmd: '/lightning', desc: 'Burst screen with Thunder ⚡' },
-  { cmd: '/fire', desc: 'Burst screen with Flames 🔥' },
+  { cmd: '/capsule', desc: 'Send a timed Time-Capsule message' },
+  { cmd: '/watch', desc: 'Start a synced YouTube Watch Party' },
+  { cmd: '/whisper', desc: 'Toggle Hold-to-Peek Whisper privacy mode' },
+  { cmd: '/ghost', desc: 'Toggle 10s self-destruct mode' },
+  { cmd: '/confetti', desc: 'Burst screen with Confetti' },
+  { cmd: '/hearts', desc: 'Burst screen with Hearts' },
+  { cmd: '/lightning', desc: 'Burst screen with Spark' },
+  { cmd: '/fire', desc: 'Burst screen with Flames' },
   { cmd: '/flip', desc: 'Flip a coin (Heads or Tails)' },
   { cmd: '/roll', desc: 'Roll a 6-sided dice' },
   { cmd: '/shrug', desc: 'Insert ¯\\_(ツ)_/¯' },
-  { cmd: '/spoiler', desc: 'Wrap hidden ||spoiler text||' },
-  { cmd: '/spark', desc: 'Send a hype anime spark!' }
+  { cmd: '/spark', desc: 'Send a quick hype message' }
 ];
 
 const formatLastSeen = (ts) => {
@@ -153,11 +153,13 @@ const ChatBox = () => {
     adminApplyUserAction,
     openChatWith606,
     is606AiEnabled = true,
-    toggle606AI
+    toggle606AI,
+    toggleChatLock
   } = useChat();
   const { startCall, turnConfigured } = useCall();
   const [unblocking606, setUnblocking606] = useState(false);
   const [ai606Thinking, setAi606Thinking] = useState(false);
+  const [chatPinModal, setChatPinModal] = useState({ open: false, mode: 'setup' });
   const [pendingCallType, setPendingCallType] = useState(null);
   const [dangerModal, setDangerModal] = useState(null); // null | { type: 'deleteChat' | 'clearChat' | 'deleteMessage', msg? }
   const [deletingChat, setDeletingChat] = useState(false);
@@ -273,6 +275,7 @@ const ChatBox = () => {
   const isChatPinned = Boolean(selectedChat?._id && user?.pinnedChats?.includes(selectedChat._id));
   const isChatMuted = Boolean(selectedChat?._id && user?.mutedChats?.includes(selectedChat._id));
   const isChatArchived = Boolean(selectedChat?._id && user?.archivedChats?.includes(selectedChat._id));
+  const isChatLocked = Boolean(selectedChat?._id && user?.lockedChats?.includes(selectedChat._id));
   const isAdmin606ViewingBanned = !selectedChat?.isGroup && isModerator606(user) && Boolean(otherParticipant?._id && bannedWorldUserIds.has(otherParticipant._id));
   const isAdmin606ViewingAccountBanned = !selectedChat?.isGroup && isSuperAdmin(user) && Boolean(effectiveOtherParticipant?._id && otherAccountBan.banned);
   const isBannedTalkingTo606 = !selectedChat?.isGroup && Boolean(user?.worldChatBanned) && bannedWorldUserIds.has(user?._id) && isModerator606(otherParticipant);
@@ -582,7 +585,7 @@ const ChatBox = () => {
       return '¯\\_(ツ)_/¯';
     }
     if (lower === '/spark') {
-      return '⚡ *Cosmic Spark!* Let’s go!';
+      return "Let's go!";
     }
     return trimmed;
   };
@@ -1764,8 +1767,8 @@ const ChatBox = () => {
       {/* Group Info Drawer */}
       <GroupInfoDrawer isOpen={isGroupInfoOpen} onClose={() => setIsGroupInfoOpen(false)} />
 
-      {/* Cosmic Glass Header */}
-      <div className="w-full h-[64px] md:h-[76px] px-3 md:px-6 flex items-center justify-between gap-2 z-30 border-b border-neo-border bg-neo-surface/90 backdrop-blur-xl flex-shrink-0">
+      {/* Chat Header */}
+      <div className="w-full h-[64px] md:h-[76px] px-3 md:px-6 flex items-center justify-between gap-2 z-30 border-b border-neo-border bg-neo-surface flex-shrink-0">
         <div
           onClick={() => selectedChat?.isGroup ? setIsGroupInfoOpen(true) : setIsContactDrawerOpen(true)}
           className="flex items-center gap-2 md:gap-4 flex-1 min-w-0 group cursor-pointer"
@@ -1842,19 +1845,19 @@ const ChatBox = () => {
             </div>
 
             {activeTypers.length > 0 ? (
-              <span className="block text-[11px] font-bold tracking-wider text-neo-primary italic">
+              <span className="block text-xs font-medium text-neo-primary">
                 typing...
               </span>
             ) : selectedChat?.isGroup ? (
-              <span className="block text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-neo-text-dim">
+              <span className="block text-xs text-neo-text-dim">
                 {selectedChat.participantIds?.length || 0} members
               </span>
             ) : canShowStatus ? (
-              <span className={`block text-[10px] md:text-[11px] font-bold uppercase tracking-wider transition-colors truncate ${otherUserStatus === 'online' ? 'text-neo-primary' : 'text-neo-text-dim'}`}>
+              <span className={`block text-xs transition-colors truncate ${otherUserStatus === 'online' ? 'text-neo-primary font-medium' : 'text-neo-text-dim'}`}>
                 {otherUserStatus === 'online' ? 'online' : formatLastSeen(otherParticipant?.lastSeen)}
               </span>
             ) : !isHardBlockedByOther ? (
-              <span className="block text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-neo-text-dim/50">
+              <span className="block text-xs text-neo-text-dim/60">
                 Last seen hidden
               </span>
             ) : null}
@@ -1958,6 +1961,17 @@ const ChatBox = () => {
             onToggleMute={() => toggleChatPreference('mutedChats')}
             isArchived={isChatArchived}
             onToggleArchive={() => toggleChatPreference('archivedChats')}
+            isLocked={isChatLocked}
+            onToggleLock={() => {
+              if (!selectedChat?._id) return;
+              if (!user?.pinLockHash) {
+                setChatPinModal({ open: true, mode: 'setup' });
+              } else if (isChatLocked) {
+                setChatPinModal({ open: true, mode: 'enter' });
+              } else {
+                toggleChatLock?.(selectedChat._id);
+              }
+            }}
             onClearChat={() => setDangerModal({ type: 'clearChat' })}
             onDeleteChat={() => setDangerModal({ type: 'deleteChat' })}
             onBlockUser={handleBlockUser}
@@ -2509,18 +2523,18 @@ const ChatBox = () => {
                   </div>
                 )}
 
-                {/* Cosmic Tools & FX Popover */}
+                {/* Chat Actions Popover */}
                 <AnimatePresence>
                   {showToolsTray && !isSendDisabled && (
                     <motion.div
                       initial={{ opacity: 0, y: 10, scale: 0.96 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 10, scale: 0.96 }}
-                      className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-2rem))] bg-neo-surface border border-neo-border rounded-3xl shadow-2xl p-3.5 space-y-3 z-40"
+                      className="absolute bottom-full left-0 mb-3 w-[min(21rem,calc(100vw-2rem))] bg-neo-surface border border-neo-border rounded-2xl shadow-xl p-3.5 space-y-3 z-40"
                     >
                       <div className="flex items-center justify-between px-1">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
-                          Cosmic Actions
+                        <span className="text-xs font-semibold text-neo-text-dim">
+                          Chat Actions
                         </span>
                         <button type="button" onClick={() => setShowToolsTray(false)} className="text-neo-text-dim hover:text-neo-text">
                           <X size={14} />
@@ -2580,17 +2594,17 @@ const ChatBox = () => {
                         </button>
                       </div>
 
-                      {/* Send with Particle Effect */}
+                      {/* Send with Screen Effect */}
                       <div className="pt-1 border-t border-neo-border">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-neo-text-dim mb-1.5">
-                          Screen FX on Send
+                        <p className="text-[11px] font-medium text-neo-text-dim mb-1.5">
+                          Screen effect on send
                         </p>
                         <div className="grid grid-cols-4 gap-1.5">
                           {[
-                            { id: 'confetti', label: '🎉 Confetti' },
-                            { id: 'hearts', label: '❤️ Hearts' },
-                            { id: 'lightning', label: '⚡ Spark' },
-                            { id: 'fire', label: '🔥 Fire' }
+                            { id: 'confetti', label: 'Confetti' },
+                            { id: 'hearts', label: 'Hearts' },
+                            { id: 'lightning', label: 'Spark' },
+                            { id: 'fire', label: 'Fire' }
                           ].map((fx) => (
                             <button
                               key={fx.id}
@@ -2601,8 +2615,8 @@ const ChatBox = () => {
                                 setShowToolsTray(false);
                                 textInputRef.current?.focus();
                               }}
-                              className={`py-1.5 px-1 rounded-xl text-[10px] font-bold border truncate ${selectedEffect === fx.id
-                                ? 'bg-neo-primary text-black border-neo-primary'
+                              className={`py-1.5 px-1 rounded-xl text-[11px] font-medium border truncate ${selectedEffect === fx.id
+                                ? 'bg-neo-primary text-black border-neo-primary font-semibold'
                                 : 'bg-neo-bg/70 border-neo-border text-neo-text hover:border-neo-primary/50'
                                 }`}
                             >
@@ -2626,8 +2640,8 @@ const ChatBox = () => {
                     >
                       <div className="px-3.5 py-2 border-b border-neo-border bg-neo-bg/60 flex items-center gap-1.5">
                         <Sparkles size={12} className="text-neo-primary" />
-                        <span className="text-[10px] font-black uppercase tracking-widest text-neo-text-dim">
-                          Quick Slash Commands
+                        <span className="text-xs font-semibold text-neo-text-dim">
+                          Slash commands
                         </span>
                       </div>
                       <div className="p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
@@ -3265,6 +3279,32 @@ const ChatBox = () => {
           </div>
         )}
       </AnimatePresence>
+      <PinLockModal
+        isOpen={chatPinModal.open}
+        mode={chatPinModal.mode}
+        title={chatPinModal.mode === 'enter' ? 'Remove Chat Lock' : 'Lock Chat with PIN'}
+        subtitle={
+          chatPinModal.mode === 'enter'
+            ? 'Enter your 4-digit PIN to remove lock on this chat'
+            : 'Create a 4-digit PIN to lock this conversation'
+        }
+        storedHash={user?.pinLockHash || ''}
+        userId={user?._id || ''}
+        onClose={() => setChatPinModal({ open: false, mode: 'setup' })}
+        onVerified={async () => {
+          if (selectedChat?._id) {
+            await toggleChatLock?.(selectedChat._id);
+          }
+          setChatPinModal({ open: false, mode: 'setup' });
+        }}
+        onSavePin={async (nextHash) => {
+          if (nextHash && selectedChat?._id) {
+            await updateSettings({ pinLockHash: nextHash });
+            await toggleChatLock?.(selectedChat._id);
+          }
+          setChatPinModal({ open: false, mode: 'setup' });
+        }}
+      />
     </div>
   );
 };

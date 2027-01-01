@@ -16,7 +16,8 @@ import {
   PhoneOff,
   MessageCircle,
   Unlock,
-  Shield
+  Shield,
+  Clock
 } from 'lucide-react';
 import {
   addDoc,
@@ -41,6 +42,8 @@ import {
   ADMIN_MOD_ID,
   WORLD_CHAT_CONVERSATION_ID,
   WORLD_CHAT_MAX_WARNINGS,
+  WORLD_CHAT_RETENTION_DAYS,
+  WORLD_CHAT_RETENTION_MS,
   WORLD_CHAT_SAFETY_PROTOCOLS,
   detectMobileNumber,
   evaluateWorldTextLocal,
@@ -49,6 +52,20 @@ import {
   moderateWorldImage,
   moderateWorldText
 } from '../utils/worldModeration';
+
+const getMessageCreatedAtMs = (data) => {
+  if (!data) return 0;
+  if (typeof data.createdAtMs === 'number' && data.createdAtMs > 0) {
+    return data.createdAtMs;
+  }
+  const ts = data.createdAt;
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.toDate === 'function') return ts.toDate().getTime();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  const parsed = new Date(ts).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
 
 const formatTime = (ts) => {
   if (!ts) return '';
@@ -94,6 +111,7 @@ const WorldChatHub = ({ onSwitchToChat }) => {
     }
   });
   const [reportedIds, setReportedIds] = useState(() => new Set());
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const bottomRef = useRef(null);
   const imageInputRef = useRef(null);
@@ -112,7 +130,12 @@ const WorldChatHub = ({ onSwitchToChat }) => {
 
   const livePhoneCheck = useMemo(() => detectMobileNumber(text), [text]);
 
-  // Real-time stream + AI Sentinel that deletes unsafe messages immediately
+  // Real-time stream + AI Sentinel that deletes unsafe or >3-day-old messages immediately
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     if (!user?._id || !db) return;
 
@@ -126,16 +149,20 @@ const WorldChatHub = ({ onSwitchToChat }) => {
       q,
       (snap) => {
         const clean = [];
+        const cutoffMs = Date.now() - WORLD_CHAT_RETENTION_MS;
+
         snap.docs.forEach((docSnap) => {
           const data = docSnap.data() || {};
           const msgId = docSnap.id;
+          const msgCreatedAtMs = getMessageCreatedAtMs(data);
+          const isExpired = msgCreatedAtMs > 0 && msgCreatedAtMs < cutoffMs;
 
           const textEval = evaluateWorldTextLocal(data.text || '');
           const nameEval = evaluateWorldTextLocal(data.senderName || '');
           const isFromBannedUser = bannedWorldUserIds.has(data.senderId);
           const tooManyReports = Array.isArray(data.reportedBy) && data.reportedBy.length >= 2;
 
-          if (!textEval.safe || !nameEval.safe || isFromBannedUser || tooManyReports) {
+          if (isExpired || !textEval.safe || !nameEval.safe || isFromBannedUser || tooManyReports) {
             if (!deletedBadIdsRef.current.has(msgId)) {
               deletedBadIdsRef.current.add(msgId);
               deleteDoc(doc(db, 'messages', msgId)).catch(() => {});
@@ -146,12 +173,13 @@ const WorldChatHub = ({ onSwitchToChat }) => {
           clean.push({
             _id: msgId,
             ...data,
+            msgCreatedAtMs,
             senderName: maskNumbersForDisplay(data.senderName || 'Cosmify User'),
             text: maskNumbersForDisplay(data.text || '')
           });
         });
 
-        setMessages(clean.slice(-100));
+        setMessages(clean);
       },
       (err) => {
         console.error('World Chat listener error:', err);
@@ -388,6 +416,7 @@ const WorldChatHub = ({ onSwitchToChat }) => {
         ...(imageUrl ? { imageUrl } : {}),
         aiModerated: true,
         reportedBy: [],
+        createdAtMs: Date.now(),
         createdAt: serverTimestamp()
       });
 
@@ -451,14 +480,18 @@ const WorldChatHub = ({ onSwitchToChat }) => {
   };
 
   const visibleMessages = useMemo(
-    () =>
-      messages.filter(
-        (m) =>
+    () => {
+      const cutoffMs = nowMs - WORLD_CHAT_RETENTION_MS;
+      return messages.filter((m) => {
+        if (m.msgCreatedAtMs > 0 && m.msgCreatedAtMs < cutoffMs) return false;
+        return (
           !hiddenSenders.includes(m.senderId) &&
           !reportedIds.has(m._id) &&
           !(Array.isArray(m.reportedBy) && m.reportedBy.includes(user?._id))
-      ),
-    [messages, hiddenSenders, reportedIds, user?._id]
+        );
+      });
+    },
+    [messages, hiddenSenders, reportedIds, user?._id, nowMs]
   );
 
   return (
@@ -475,6 +508,12 @@ const WorldChatHub = ({ onSwitchToChat }) => {
             title="All mobile numbers and Cosmify IDs are hidden and blocked"
           >
             <PhoneOff size={11} /> No Numbers
+          </span>
+          <span
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[9px] font-black uppercase tracking-wider"
+            title={`World Chat messages stay for ${WORLD_CHAT_RETENTION_DAYS} days`}
+          >
+            <Clock size={11} /> {WORLD_CHAT_RETENTION_DAYS}d History
           </span>
         </div>
 

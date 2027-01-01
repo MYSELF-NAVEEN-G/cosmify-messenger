@@ -20,18 +20,43 @@ import {
   Gamepad2,
   UserSearch,
   Shield,
-  Ban
+  Ban,
+  Lock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '../components/Logo';
 import CreateGroupDrawer from '../components/CreateGroupDrawer';
+import PinLockModal from '../components/PinLockModal';
 
 const ChatPage = () => {
-  const { selectedChat, setSelectedChat, chats, notification, dismissNotification, user, updateSettings, allThemes = themes, allUsers = [], bannedWorldUsers = [], openChatWith606 } = useChat();
+  const {
+    selectedChat,
+    setSelectedChat,
+    chats,
+    notification,
+    dismissNotification,
+    user,
+    updateSettings,
+    allThemes = themes,
+    allUsers = [],
+    bannedWorldUsers = [],
+    openChatWith606,
+    unlockedChatIds = new Set(),
+    unlockChatSession
+  } = useChat();
   const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'find' | 'world' | 'arcade' | 'admin'
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showQuickThemes, setShowQuickThemes] = useState(false);
+  const [showStagePinModal, setShowStagePinModal] = useState(false);
+
+  const selectedIsLocked = Boolean(
+    selectedChat?._id &&
+    user?.pinLockHash &&
+    Array.isArray(user?.lockedChats) &&
+    user.lockedChats.includes(selectedChat._id) &&
+    !unlockedChatIds.has(selectedChat._id)
+  );
 
   const accountBan = user && !isSuperAdmin(user) ? getAccountBanState(user) : { banned: false };
 
@@ -63,29 +88,25 @@ const ChatPage = () => {
       id: 'chats',
       label: 'Chats',
       icon: MessageSquare,
-      badge: unreadChatCount,
-      pillColor: 'bg-cyan-500 shadow-cyan-500/35'
+      badge: unreadChatCount
     },
     {
       id: 'find',
       label: 'Find',
       icon: UserSearch,
-      badge: 0,
-      pillColor: 'bg-amber-500 shadow-amber-500/35'
+      badge: 0
     },
     {
       id: 'world',
       label: 'World',
       icon: Globe,
-      badge: 0,
-      pillColor: 'bg-emerald-500 shadow-emerald-500/35'
+      badge: 0
     },
     {
       id: 'arcade',
       label: 'Arcade',
       icon: Gamepad2,
-      badge: 0,
-      pillColor: 'bg-rose-500 shadow-rose-500/35'
+      badge: 0
     },
     ...(isSuperAdmin(user)
       ? [
@@ -93,8 +114,7 @@ const ChatPage = () => {
             id: 'admin',
             label: '606',
             icon: Shield,
-            badge: bannedWorldUsers.length + pendingRequestCount,
-            pillColor: 'bg-amber-500 shadow-amber-500/35'
+            badge: bannedWorldUsers.length + pendingRequestCount
           }
         ]
       : [])
@@ -106,24 +126,22 @@ const ChatPage = () => {
       : activeTab === 'world'
       ? 'World Chat'
       : activeTab === 'arcade'
-      ? 'Arcade Lounge'
+      ? 'Arcade'
       : activeTab === 'admin'
-      ? '606 Control'
+      ? '606 Admin'
       : 'Cosmify';
 
   return (
-    <div className="h-full w-full flex relative overflow-hidden bg-neo-bg md:p-3 md:gap-3 transition-colors duration-500">
-      {/* Desktop Left Orbit Command Rail */}
-      <nav className="hidden md:flex flex-none w-[68px] h-full bg-neo-surface/95 backdrop-blur-xl z-20 flex-col items-center justify-between py-4 border border-neo-border rounded-[24px] shadow-2xl">
+    <div className="h-full w-full flex relative overflow-hidden bg-neo-bg md:p-3 md:gap-3 transition-colors duration-300">
+      {/* Desktop Left Navigation Rail */}
+      <nav className="hidden md:flex flex-none w-[68px] h-full bg-neo-surface z-20 flex-col items-center justify-between py-4 border border-neo-border rounded-2xl shadow-lg">
         <div className="flex flex-col items-center gap-4 w-full px-2">
-          <motion.div
-            whileHover={{ rotate: 10, scale: 1.08 }}
-            whileTap={{ scale: 0.94 }}
-            className="w-11 h-11 rounded-2xl bg-neo-primary/15 border border-neo-primary/50 flex items-center justify-center p-2 shadow-lg cursor-pointer"
-            title="Cosmify Spatial Messenger"
+          <div
+            className="w-11 h-11 rounded-2xl bg-neo-primary/15 border border-neo-primary/40 flex items-center justify-center p-2"
+            title="Cosmify"
           >
             <Logo className="w-full h-full text-neo-primary" />
-          </motion.div>
+          </div>
 
           <div className="w-8 h-px bg-neo-border" />
 
@@ -136,8 +154,7 @@ const ChatPage = () => {
                 key={item.id}
                 type="button"
                 disabled={isLocked}
-                whileHover={isLocked ? undefined : { scale: 1.08 }}
-                whileTap={isLocked ? undefined : { scale: 0.92 }}
+                whileTap={isLocked ? undefined : { scale: 0.94 }}
                 onClick={() => {
                   if (isLocked) return;
                   setActiveTab(item.id);
@@ -149,7 +166,7 @@ const ChatPage = () => {
                   isLocked
                     ? 'opacity-30 cursor-not-allowed text-neo-text-dim'
                     : isActive
-                      ? 'text-white'
+                      ? 'text-black'
                       : 'text-neo-text-dim hover:text-neo-text hover:bg-neo-text/10'
                 }`}
               >
@@ -157,15 +174,15 @@ const ChatPage = () => {
                   <motion.span
                     layoutId="railActivePill"
                     transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    className={`absolute inset-0 rounded-2xl ${item.pillColor} shadow-lg`}
+                    className="absolute inset-0 rounded-2xl bg-neo-primary"
                   />
                 )}
-                <Icon size={20} className="relative z-10 drop-shadow-sm" />
+                <Icon size={20} className="relative z-10" />
                 {item.badge > 0 && (
                   <motion.span
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
-                    className="absolute -top-1 -right-1 z-20 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border-2 border-neo-surface shadow"
+                    className="absolute -top-1 -right-1 z-20 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-neo-surface"
                   >
                     {item.badge > 9 ? '9+' : item.badge}
                   </motion.span>
@@ -174,117 +191,105 @@ const ChatPage = () => {
             );
           })}
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.1, rotate: 12 }}
-            whileTap={{ scale: 0.92 }}
             onClick={() => setShowQuickThemes(true)}
             title="Themes & Artwork"
-            className="w-11 h-11 rounded-2xl flex items-center justify-center bg-pink-500/15 border border-pink-400/40 text-pink-400 hover:bg-pink-500/25 transition-colors shadow-sm"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center bg-neo-bg border border-neo-border text-neo-text-dim hover:text-neo-primary hover:border-neo-primary/40 transition-colors"
           >
             <Palette size={20} />
-          </motion.button>
+          </button>
         </div>
 
         <div className="flex flex-col items-center gap-3 w-full px-2">
           {!user?.groupChatBanned && !accountBan.banned && (
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
               onClick={() => setShowCreateGroup(true)}
               title="Create Group"
-              className="w-11 h-11 rounded-2xl flex items-center justify-center text-cyan-400 hover:bg-cyan-500/15 border border-transparent hover:border-cyan-400/35 transition-colors"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-neo-text-dim hover:text-neo-primary hover:bg-neo-text/10 transition-colors"
             >
               <UserPlus size={19} />
-            </motion.button>
+            </button>
           )}
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
             onClick={() => setShowSettings(true)}
             title="Settings & Profile"
-            className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-neo-primary shadow-md"
+            className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-neo-border hover:border-neo-primary transition-colors"
           >
             <img
               src={user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || 'me'}`}
               alt="Me"
               className="w-full h-full object-cover bg-neo-surface"
             />
-          </motion.button>
+          </button>
         </div>
       </nav>
 
-      {/* Workspace Panel (Chats / Orbit Radar / Arcade Lounge) */}
+      {/* Workspace Panel */}
       <aside
-        className={`${selectedChat ? 'hidden md:flex' : 'flex'} flex-none w-full md:w-[320px] lg:w-[360px] h-full ${sidebarBgImage ? 'bg-neo-surface/85' : 'bg-neo-surface/95'} backdrop-blur-xl z-20 flex-col md:border border-neo-border md:rounded-[24px] md:shadow-2xl overflow-hidden relative`}
+        className={`${selectedChat ? 'hidden md:flex' : 'flex'} flex-none w-full md:w-[320px] lg:w-[360px] h-full ${sidebarBgImage ? 'bg-neo-surface/90' : 'bg-neo-surface'} z-20 flex-col md:border border-neo-border md:rounded-2xl md:shadow-lg overflow-hidden relative`}
       >
         {sidebarBgImage && (
           <div
             className="pointer-events-none absolute inset-0 z-0 bg-cover bg-top"
             style={{ backgroundImage: `url("${sidebarBgImage}")` }}
           >
-            <div className="w-full h-full bg-black/55 backdrop-blur-[1px]" />
+            <div className="w-full h-full bg-black/55" />
           </div>
         )}
         {/* Header */}
-        <div className={`relative z-10 h-[64px] md:h-[74px] px-4 md:px-5 flex items-center justify-between border-b border-neo-border ${sidebarBgImage ? 'bg-neo-surface/80 backdrop-blur-md' : 'bg-neo-surface'} flex-shrink-0`}>
+        <div className={`relative z-10 h-[64px] md:h-[72px] px-4 md:px-5 flex items-center justify-between border-b border-neo-border ${sidebarBgImage ? 'bg-neo-surface/85 backdrop-blur-md' : 'bg-neo-surface'} flex-shrink-0`}>
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-neo-primary/15 border border-neo-primary/50 flex items-center justify-center p-1.5 flex-shrink-0 md:hidden shadow-md">
+            <div className="w-9 h-9 rounded-xl bg-neo-primary/15 border border-neo-primary/40 flex items-center justify-center p-1.5 flex-shrink-0 md:hidden">
               <Logo className="w-full h-full text-neo-primary" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-black text-neo-text tracking-wider uppercase italic truncate leading-none">
+              <span className="text-base font-semibold text-neo-text tracking-tight truncate leading-tight">
                 {tabTitle}
               </span>
-              <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-neo-text-dim mt-0.5">
+              <span className="text-xs text-neo-text-dim">
                 {activeTab === 'find'
-                  ? 'Directory & Chat Search'
+                  ? 'Directory & chat search'
                   : activeTab === 'world'
-                  ? 'Global Public Room · AI Shielded'
+                  ? 'Moderated public room'
                   : activeTab === 'arcade'
-                  ? '9 Live Multiplayer Games'
+                  ? 'In-chat mini games'
                   : activeTab === 'admin'
-                  ? 'ID 606 Admin Control'
-                  : 'Spatial Messenger'}
+                  ? 'Moderation & badges'
+                  : 'Messages'}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.1, rotate: 12 }}
-              whileTap={{ scale: 0.9 }}
-              className="neo-btn-icon md:hidden !text-neo-pink"
+              className="neo-btn-icon md:hidden"
               title="Browse Themes"
               onClick={() => setShowQuickThemes(true)}
             >
               <Palette size={19} />
-            </motion.button>
+            </button>
             {!user?.groupChatBanned && !accountBan.banned && (
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.9 }}
-                className="neo-btn-icon hover:!text-neo-cyan"
+                className="neo-btn-icon hover:!text-neo-primary"
                 title="New Group"
                 onClick={() => setShowCreateGroup(true)}
               >
                 <UserPlus size={19} />
-              </motion.button>
+              </button>
             )}
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.08, rotate: 30 }}
-              whileTap={{ scale: 0.9 }}
               className="neo-btn-icon hover:!text-neo-primary"
               title="Settings"
               onClick={() => setShowSettings(true)}
             >
               <Settings size={19} />
-            </motion.button>
+            </button>
           </div>
         </div>
 
@@ -355,11 +360,11 @@ const ChatPage = () => {
                 disabled={isLocked}
                 whileTap={isLocked ? undefined : { scale: 0.92 }}
                 onClick={() => { if (!isLocked) setActiveTab(item.id); }}
-                className={`relative flex-1 py-2 px-1 rounded-2xl flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wide transition-colors min-w-0 ${
+                className={`relative flex-1 py-2 px-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold transition-colors min-w-0 ${
                   isLocked
                     ? 'opacity-30 cursor-not-allowed text-neo-text-dim'
                     : isActive
-                      ? 'text-white'
+                      ? 'text-black'
                       : 'text-neo-text-dim hover:text-neo-text'
                 }`}
               >
@@ -367,13 +372,13 @@ const ChatPage = () => {
                   <motion.span
                     layoutId="mobActivePill"
                     transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    className={`absolute inset-0 rounded-2xl ${item.pillColor} shadow-md`}
+                    className="absolute inset-0 rounded-xl bg-neo-primary"
                   />
                 )}
-                <Icon size={14} className={`flex-shrink-0 relative z-10 ${isActive ? 'drop-shadow-sm' : ''}`} />
-                <span className={`truncate relative z-10 ${isActive ? 'drop-shadow-sm' : ''}`}>{item.label}</span>
+                <Icon size={14} className="flex-shrink-0 relative z-10" />
+                <span className="truncate relative z-10">{item.label}</span>
                 {item.badge > 0 && (
-                  <span className="relative z-10 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center flex-shrink-0 shadow">
+                  <span className="relative z-10 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
                     {item.badge}
                   </span>
                 )}
@@ -383,10 +388,60 @@ const ChatPage = () => {
         </div>
       </aside>
 
-      {/* Main Chat Command Stage */}
-      <main className={`${!selectedChat ? 'hidden md:flex' : 'flex'} flex-1 w-full min-w-0 h-full relative z-10 flex-col overflow-hidden bg-neo-bg md:rounded-[24px] md:border md:border-neo-border md:shadow-2xl`}>
-        <ChatBox />
+      {/* Main Chat Stage */}
+      <main className={`${!selectedChat ? 'hidden md:flex' : 'flex'} flex-1 w-full min-w-0 h-full relative z-10 flex-col overflow-hidden bg-neo-bg md:rounded-2xl md:border md:border-neo-border md:shadow-lg`}>
+        {selectedIsLocked ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
+            <div className="w-16 h-16 rounded-3xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shadow-lg shadow-amber-500/15">
+              <Lock size={28} />
+            </div>
+            <div className="space-y-1 max-w-xs">
+              <h3 className="text-lg font-black text-neo-text">
+                {selectedChat?.isGroup
+                  ? selectedChat.groupName
+                  : (selectedChat?.otherParticipant?.username || 'Locked Chat')}
+              </h3>
+              <p className="text-xs text-neo-text-dim">
+                This conversation is protected with your 4-digit PIN.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setSelectedChat(null)}
+                className="px-4 py-2.5 rounded-2xl bg-neo-surface border border-neo-border text-xs font-bold text-neo-text hover:border-neo-primary/50"
+              >
+                Back to Chats
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStagePinModal(true)}
+                className="px-5 py-2.5 rounded-2xl bg-neo-primary text-black text-xs font-black uppercase tracking-wider shadow-lg"
+              >
+                Unlock with PIN
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ChatBox />
+        )}
       </main>
+
+      <PinLockModal
+        isOpen={showStagePinModal && selectedIsLocked}
+        mode="enter"
+        title={selectedChat?.isGroup ? selectedChat.groupName : (selectedChat?.otherParticipant?.username || 'Locked Chat')}
+        subtitle="Enter your 4-digit PIN to view messages"
+        storedHash={user?.pinLockHash || ''}
+        userId={user?._id || ''}
+        onClose={() => setShowStagePinModal(false)}
+        onVerified={() => {
+          if (selectedChat?._id) {
+            unlockChatSession?.(selectedChat._id);
+          }
+          setShowStagePinModal(false);
+        }}
+      />
 
       <ThemeSelector
         isOpen={showQuickThemes}

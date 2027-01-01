@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Check, Sparkles, Palette, Image as ImageIcon, PlusCircle, Globe } from 'lucide-react';
+import { X, Check, Sparkles, Palette, Image as ImageIcon, PlusCircle, Globe, Heart } from 'lucide-react';
 import { themes } from '../utils/themes';
 import { useChat } from '../context/ChatContext';
 import WallpaperPicker from './WallpaperPicker';
@@ -105,12 +105,20 @@ const ThemeEmblem = ({ theme }) => {
 const HIDDEN_THEME_CATEGORIES = new Set(['avengers', 'classic']);
 
 const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
-  const { user, updateSettings, communityThemes = [], allThemes = themes } = useChat();
+  const { user, updateSettings, communityThemes = [], allThemes = themes, toggleLikeCommunityTheme } = useChat();
   const [filter, setFilter] = useState('all'); // 'all' | 'community' | 'create' | 'bts' | 'celeb' | 'anime' | 'wallpapers'
   const [pendingTheme, setPendingTheme] = useState(null);
 
+  const likedThemeIds = new Set(Array.isArray(user?.likedCommunityThemes) ? user.likedCommunityThemes : []);
   const visibleThemes = allThemes.filter((t) => !HIDDEN_THEME_CATEGORIES.has(t.category));
-  const filteredThemes = visibleThemes.filter((t) => filter === 'all' || t.category === filter);
+  const filteredThemes = visibleThemes
+    .filter((t) => filter === 'all' || t.category === filter)
+    .sort((a, b) => {
+      if (filter === 'community') {
+        return ((b.likeCount || 0) - (a.likeCount || 0)) || ((b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      }
+      return 0;
+    });
 
   const handleClose = () => {
     setPendingTheme(null);
@@ -237,14 +245,26 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
               </div>
             ) : (
             <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 custom-scrollbar">
-              {filteredThemes.map((theme) => {
+              {filteredThemes.map((theme, idx) => {
                 const isSelected = currentTheme === theme.id;
+                const isLiked = likedThemeIds.has(theme.id);
+                const rankBadge =
+                  filter === 'community' && (theme.likeCount || 0) > 0 && idx < 3
+                    ? `#${idx + 1} Top`
+                    : null;
                 return (
-                  <button
+                  <div
                     key={theme.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleCardClick(theme)}
-                    className={`relative group rounded-3xl overflow-hidden p-4 border-2 text-left transition-all duration-200 flex flex-col justify-between min-h-[138px] ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleCardClick(theme);
+                      }
+                    }}
+                    className={`relative group rounded-3xl overflow-hidden p-4 border-2 text-left transition-all duration-200 flex flex-col justify-between min-h-[138px] cursor-pointer ${
                       isSelected
                         ? 'border-neo-cyan ring-2 ring-neo-cyan/30 scale-[0.99]'
                         : 'border-neo-border hover:border-neo-primary/60'
@@ -289,13 +309,38 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
 
                     {theme.isCommunity && (
                       <div className="relative z-10 mt-2 flex items-center justify-between gap-2">
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-black/35 text-white border border-white/15 truncate">
-                          🌍 by {theme.creatorName}
-                        </span>
-                        <div className="flex -space-x-1 flex-shrink-0">
-                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.primary }} />
-                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.secondary }} />
-                          <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.msgOwn }} />
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {rankBadge && (
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-black flex-shrink-0">
+                              {rankBadge}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-black/35 text-white border border-white/15 truncate">
+                            🌍 by {theme.creatorName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <div className="flex -space-x-1">
+                            <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.primary }} />
+                            <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.secondary }} />
+                            <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: theme.msgOwn }} />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleLikeCommunityTheme?.(theme.id);
+                            }}
+                            title={isLiked ? 'Unlike theme' : 'Like theme'}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border transition-all active:scale-90 ${
+                              isLiked
+                                ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
+                                : 'bg-black/45 text-white/90 border-white/20 hover:bg-black/65'
+                            }`}
+                          >
+                            <Heart size={11} className={isLiked ? 'fill-white text-white' : 'text-rose-300'} />
+                            <span>{theme.likeCount || 0}</span>
+                          </button>
                         </div>
                       </div>
                     )}
@@ -323,7 +368,7 @@ const ThemeSelector = ({ isOpen, onClose, currentTheme, onSelectTheme }) => {
                         </span>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

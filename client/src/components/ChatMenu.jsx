@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Users, Palette, Trash2, ShieldOff, MoreVertical, Search, LogOut, Pin, BellOff, Bell, Archive, FolderOpen } from 'lucide-react';
+import { User, Users, Palette, Trash2, ShieldOff, MoreVertical, Search, LogOut, Pin, BellOff, Bell, Archive, FolderOpen, Lock } from 'lucide-react';
 
 const ChatMenu = ({
   isGroup,
@@ -14,6 +14,8 @@ const ChatMenu = ({
   onToggleMute,
   isArchived,
   onToggleArchive,
+  isLocked,
+  onToggleLock,
   onClearChat,
   onDeleteChat,
   onBlockUser,
@@ -76,6 +78,16 @@ const ChatMenu = ({
       onClick: onToggleArchive,
       color: 'text-neo-text'
     },
+    ...(onToggleLock
+      ? [
+          {
+            icon: <Lock size={18} />,
+            label: isLocked ? 'Remove Chat PIN' : 'Lock Chat with PIN',
+            onClick: onToggleLock,
+            color: isLocked ? 'text-amber-400' : 'text-neo-text'
+          }
+        ]
+      : []),
     {
       icon: <Trash2 size={18} />,
       label: 'Clear Chat',

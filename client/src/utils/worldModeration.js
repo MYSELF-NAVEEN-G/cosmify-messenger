@@ -486,6 +486,8 @@ export const moderateWorldImage = async (file) => {
 
 export const WORLD_CHAT_CONVERSATION_ID = 'world_chat_global';
 export const WORLD_CHAT_MAX_WARNINGS = 2;
+export const WORLD_CHAT_RETENTION_DAYS = 3;
+export const WORLD_CHAT_RETENTION_MS = WORLD_CHAT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const ADMIN_MOD_ID = '606';
 export const SUPER_ADMIN_IDS = new Set(['606', '1234567890']);
 
@@ -559,5 +561,9 @@ export const WORLD_CHAT_SAFETY_PROTOCOLS = [
   {
     title: 'Anti-Spam & Community Reporting',
     desc: '2-second flood cooldown plus 1-tap Report/Hide protects everyone in real time.'
+  },
+  {
+    title: '3-Day Message History',
+    desc: 'World Chat messages remain available for 3 days and are automatically deleted afterward.'
   }
 ];
